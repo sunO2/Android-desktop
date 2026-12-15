@@ -111,6 +111,11 @@ native player, driven from a Tauri control panel.
 
 ### Fixed
 
+- Player rendering now maps renderer output through SDL's logical window size
+  when the drawable is larger than the window (Retina/high-DPI macOS). Both
+  single-window video and the desktop canvas use window point coordinates for
+  layout, copy destinations and mouse input, so the picture is no longer
+  shifted toward the lower-right on Retina displays.
 - macOS/Windows builds no longer pull the Linux-only `audiopus` FFI dependency;
   those platforms use the pure-Rust Opus fallback, so a Mac build does not need
   autotools or a system libopus.

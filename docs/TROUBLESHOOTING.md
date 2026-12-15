@@ -459,6 +459,23 @@ and note the host audio backend (PipeWire/PulseAudio/CoreAudio/WASAPI).
 
 ---
 
+## 9.0 Picture shifted toward the lower-right on macOS Retina
+
+SDL's renderer output can be a 2× pixel surface while `window.size()` is in
+logical points. The player now detects when `renderer.output_size()` differs
+from the window size and calls `SDL_RenderSetLogicalSize(window_width,
+window_height)` at startup and on every resize. Layout, copy destinations and
+mouse mapping stay in logical window coordinates, and SDL scales them into the
+full Retina drawable.
+
+Expected log on a Retina display:
+
+```text
+high-DPI renderer output 2880x1800 for window 1440x900; using logical window coordinates
+```
+
+This applies to both standalone player windows and the desktop canvas.
+
 ## 9.1 Player window does not appear on macOS / audio handshake timeout
 
 The player reads the audio codec header from the scrcpy audio socket before it

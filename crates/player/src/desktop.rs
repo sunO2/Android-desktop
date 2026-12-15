@@ -810,6 +810,7 @@ pub fn run(options: DesktopOptions) -> Result<()> {
         }
     };
     eprintln!("desktop renderer: {}", canvas.info().name);
+    crate::sync_canvas_logical_size(&mut canvas);
     canvas.set_blend_mode(BlendMode::BLEND);
 
     let _ = sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "linear");
@@ -1460,6 +1461,7 @@ pub fn run(options: DesktopOptions) -> Result<()> {
                     {
                         view_width = width as u32;
                         view_height = height as u32;
+                        crate::sync_canvas_logical_size(&mut canvas);
                         clamp_windows(&mut apps, view_width, view_height);
                         for app in apps.iter_mut() {
                             request_display_resize(app);

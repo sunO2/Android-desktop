@@ -725,6 +725,7 @@ fn run_window(
         }
     };
     eprintln!("renderer: {}", canvas.info().name);
+    sync_canvas_logical_size(&mut canvas);
     canvas.set_draw_color(Color::RGB(8, 11, 18));
 
     let texture_creator = canvas.texture_creator();
@@ -777,6 +778,7 @@ fn run_window(
                     ..
                 } => {
                     if width > 0 && height > 0 {
+                        sync_canvas_logical_size(&mut canvas);
                         request_display_size(&control, width as u32, height as u32);
                     }
                 }
@@ -999,6 +1001,31 @@ fn finish<W: std::io::Write>(
     // exits. Joining here keeps the child process from outliving the window.
     let _ = video_thread.join();
     Ok(())
+}
+
+/// Keep SDL's logical renderer coordinate space equal to the window's
+/// point-space size. On Retina/high-DPI displays the drawable can be larger
+/// than the logical window; without this, copy destinations computed from
+/// `window.size()` are misplaced inside the output surface.
+pub(crate) fn sync_canvas_logical_size(canvas: &mut sdl2::render::Canvas<sdl2::video::Window>) {
+    let (width, height) = canvas.window().size();
+    if width == 0 || height == 0 {
+        return;
+    }
+    let output_size = canvas.output_size().ok();
+    let needs_sync = output_size
+        .map(|(output_width, output_height)| output_width != width || output_height != height)
+        .unwrap_or(false);
+    if needs_sync {
+        if let Some((output_width, output_height)) = output_size {
+            eprintln!(
+                "high-DPI renderer output {output_width}x{output_height} for window {width}x{height}; using logical window coordinates"
+            );
+        }
+        if let Err(error) = canvas.set_logical_size(width, height) {
+            eprintln!("renderer logical size {width}x{height} failed: {error:?}");
+        }
+    }
 }
 
 fn build_window(
