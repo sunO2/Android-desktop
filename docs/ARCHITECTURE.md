@@ -186,6 +186,32 @@ has two tiers:
   the same pointer rotate/zoom/reset and selection behavior. The viewport
   badge shows which renderer is active (`WebGL 3D` or `CSS 3D fallback`).
 
+## Performance lab
+
+The **Performance** page is backed by `crates/scrcpy-engine/src/perf.rs` and
+three Tauri commands:
+
+- `perf_prepare` validates the package, resolves its launcher component with
+  `cmd package resolve-activity --brief`, resolves the app UID from
+  `dumpsys package <pkg>` and optionally resets `dumpsys gfxinfo <pkg>` so live
+  counters start at zero.
+- `perf_sample` runs one combined ADB shell command that dumps gfxinfo, battery,
+  cpuinfo and meminfo (plus `batterystats --charged` every fifth sample) between
+  unique markers. The frontend computes FPS and windowed jank from the delta of
+  `Total frames rendered` / `Janky frames`, while P50/P90/P95/P99 and miss
+  counters are cumulative since the reset. Power deltas use the finer-grained
+  foreground UID mAh when available, falling back to the integer UID total;
+  average mA/mW is `delta_mAh / elapsed_hours` multiplied by battery voltage.
+- `perf_launch` resolves and validates the launcher component, optionally runs
+  `am force-stop <pkg>` (cold) or `input keyevent KEYCODE_HOME` (warm/hot),
+  then executes `am start -W -n <component>` and parses Status, LaunchState,
+  Activity, TotalTime and WaitTime.
+
+All shell commands are fixed and parameterized only with package names / UIDs
+that are validated first; the performance page never exposes arbitrary shell.
+Charts are rendered as local SVG in the WebView and no performance data leaves
+the host.
+
 ## Dynamic display resizing
 
 Sessions that create a virtual display pass `flex_display=true` to the scrcpy

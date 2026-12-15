@@ -407,6 +407,69 @@ fn dump_view_hierarchy(serial: String, adb_path: Option<String>) -> Result<Strin
 }
 
 #[tauri::command]
+fn perf_prepare(
+    serial: String,
+    package: String,
+    reset_gfx: bool,
+    adb_path: Option<String>,
+) -> Result<scrcpy_engine::perf::PerfSessionInfo, String> {
+    let adb = resolve_adb(adb_path)?;
+    let session = scrcpy_engine::perf::prepare(&adb, &serial, &package, reset_gfx)
+        .map_err(|error| error.to_string())?;
+    eprintln!(
+        "perf_prepare {serial} {package}: uid {} ({}) activity {}",
+        session.uid, session.uid_label, session.activity
+    );
+    Ok(session)
+}
+
+#[tauri::command]
+fn perf_sample(
+    serial: String,
+    package: String,
+    uid: u32,
+    include_power: bool,
+    adb_path: Option<String>,
+) -> Result<scrcpy_engine::perf::PerfSample, String> {
+    let adb = resolve_adb(adb_path)?;
+    match scrcpy_engine::perf::sample(&adb, &serial, &package, uid, include_power) {
+        Ok(sample) => {
+            if include_power {
+                eprintln!(
+                    "perf_sample {serial} {package}: frames={} janky={} cpu={:.1}% pss={}KiB",
+                    sample.gfx.total_frames,
+                    sample.gfx.janky_frames,
+                    sample.cpu_percent,
+                    sample.memory_pss_kb
+                );
+            }
+            Ok(sample)
+        }
+        Err(error) => {
+            eprintln!("perf_sample {serial} {package} failed: {error}");
+            Err(error.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+fn perf_launch(
+    serial: String,
+    package: String,
+    cold: bool,
+    adb_path: Option<String>,
+) -> Result<scrcpy_engine::perf::LaunchMetrics, String> {
+    let adb = resolve_adb(adb_path)?;
+    let metrics = scrcpy_engine::perf::measure_launch(&adb, &serial, &package, cold)
+        .map_err(|error| error.to_string())?;
+    eprintln!(
+        "perf_launch {serial} {package}: {} total={}ms wait={}ms",
+        metrics.launch_state, metrics.total_ms, metrics.wait_ms
+    );
+    Ok(metrics)
+}
+
+#[tauri::command]
 fn clear_logcat(serial: String, adb_path: Option<String>) -> Result<(), String> {
     let adb = resolve_adb(adb_path)?;
     adb.clear_logcat(&serial).map_err(|error| error.to_string())
@@ -1322,7 +1385,7 @@ pub fn run() {
             // QA/debug hook: open a specific route directly (e.g. tools).
             let route = std::env::var("ANDROID_DESKTOP_ROUTE").unwrap_or_default();
             let url = match route.as_str() {
-                "overview" | "apps" | "windows" | "inspector" | "tools" | "settings" => {
+                "overview" | "apps" | "windows" | "inspector" | "perf" | "tools" | "settings" => {
                     tauri::WebviewUrl::App(format!("index.html#{route}").into())
                 }
                 _ => tauri::WebviewUrl::App("index.html".into()),
@@ -1354,6 +1417,9 @@ pub fn run() {
             dump_ui_hierarchy,
             dump_view_hierarchy,
             capture_ui_snapshot,
+            perf_prepare,
+            perf_sample,
+            perf_launch,
             clear_logcat,
             adb_wireless_pair,
             adb_wireless_connect,

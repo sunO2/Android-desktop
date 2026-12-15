@@ -58,6 +58,15 @@ native player, driven from a Tauri control panel.
   Android 11+ pairing, package-filtered logcat with auto refresh/copy/clear,
   package inspection, force-stop, clear-data (confirmed), APK pull/install and
   host-side device screenshots.
+- **Performance lab**: new **Performance** page for an app package with:
+  cold launch (`force-stop` + `am start -W`) and warm/hot launch (`Home` +
+  `am start -W`) timings; live FPS and jank rate from `dumpsys gfxinfo` counter
+  deltas plus cumulative P50/P90/P95/P99, missed-vsync and slow-frame counters;
+  app CPU % / device CPU %, PSS/RSS memory; battery level, temperature, voltage
+  and status; per-UID `batterystats --charged` power with average mA/mW from
+  sample deltas; SVG charts and a recent-sample table. gfxinfo is reset when
+  monitoring starts; power is read every fifth sample; all package names are
+  validated in the Rust engine.
 - `ANDROID_DESKTOP_SCRCPY_LOG=verbose` is documented for scrcpy diagnostics.
 
 - **Desktop launcher and dock refresh**: the App Library is now a macOS

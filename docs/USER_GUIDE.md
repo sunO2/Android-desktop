@@ -364,6 +364,31 @@ View dump is unavailable the inspector falls back to the accessibility tree.
 Rotation/zoom/layer-spacing preferences are kept while you stay on the page.
 Devices where `uiautomator` is unavailable show a clear error with retry.
 
+### Performance lab
+
+Open **Performance** in the sidebar, choose an app package (datalist is filled
+from the app catalog), and click **Start monitoring**:
+
+1. Starting resolves the launcher activity and UID and resets that app's
+   `gfxinfo` counters, so live counters start clean. The session chips show the
+   launcher activity, UID and sample count.
+2. Live metrics: **FPS** (frames rendered in the sample window), **jank rate**
+   (janky frames in the same window), CPU (app and device total), memory PSS/RSS,
+   **app power** (average mA/mW from `batterystats` deltas) and battery level /
+   temperature / voltage.
+3. Charts show FPS, jank % versus CPU %, and power mW; the **Samples** table
+   keeps the recent history with P50/P90/P99. Use the interval selector for
+   0.5 s, 1 s or 2 s polling. **Clear** resets samples/launch results (and the
+   monitoring baseline if it is running).
+4. Stop monitoring before launch tests. **Cold launch test** force-stops the
+   app and measures a cold `am start -W`; **Warm launch test** presses Home and
+   launches again (WARM/HOT). Each result shows TotalTime, WaitTime,
+   LaunchState and the resolved Activity; the recent-launch table keeps the
+   last results.
+5. `batterystats` is only read every fifth sample, and its mAh estimates are
+   coarse: run a longer test (one minute or more) before comparing power
+   numbers. FPS/jank are meaningful only while the app is actually drawing.
+
 ### Layout persistence
 
 Window position, size, minimized/maximized state, and stacking order are saved

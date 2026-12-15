@@ -74,6 +74,14 @@ helper 不可用时会自动回退到 `pm list packages`（仅包名），不影
 6. 抓取后默认选中第一个文本 View。点击任意 3D 图层或右侧“层级树”中的节点：选中层出现白色高亮描边和标签，父级路径与后代保持高亮、无关图层明显变暗，深度标尺对应刻度高亮；右侧“节点属性”应更新真实 View 类名、文本、资源 ID、边界、深度与标记，并显示该图层在原生画面中的裁切预览。悬停图层应出现类名/尺寸/深度提示。顶部“原生画面”按钮可切换是否显示底层截图和全部 View 纹理。
 7. 抓取的是当前活跃窗口（虚拟屏或手机屏幕）；若当前是桌面/锁屏，先聚焦目标应用后重新点击“抓取 UI 层级”。可在层级树筛选框输入类名/文本/ID 过滤。
 
+## 4.2 性能测试
+
+1. 点击侧边栏 **性能测试**：包名输入框应自动带出应用（可从应用目录下拉补全）；点击 **开始监控** 后应显示启动 Activity、UID、`gfxinfo` 已重置和采样计数。
+2. 等待 3–5 秒：FPS、卡顿率、应用/整机 CPU、PSS/RSS 内存、电池电量/温度/电压卡片应有数值；帧率、卡顿/CPU、功耗三条曲线应开始绘制；采样明细表应有记录。FPS/卡顿率按采样窗口增量变化，P50/P90/P99 为重置以来累计值。
+3. 停止监控后分别点击 **冷启动测试** 与 **温启动测试**：冷启动应先 `force-stop` 再 `am start -W`，温启动先按 Home 再启动；结果应显示 TotalTime、WaitTime、LaunchState（COLD/WARM/HOT）和 Activity，并写入最近启动列表。
+4. 功耗每 5 个采样读取一次 `batterystats`；短时间测试的 mAh 分辨率较粗，建议至少运行 1 分钟后比较；若设备不支持 `batterystats` 或无 UID 数据，功耗卡片显示占位符，其他指标仍应正常。
+5. 采样间隔切换为 0.5/1/2 秒应生效；**清空** 应删除采样与启动结果（监控中则重置基线继续采样）。
+
 ## 5. 开发工具页
 
 ### 5.1 设备信息
@@ -114,7 +122,7 @@ helper 不可用时会自动回退到 `pm list packages`（仅包名），不影
 ## 6. 自动化验证
 
 ```bash
-# 全部 Rust 测试（152 个，无设备即可运行）
+# 全部 Rust 测试（164 个，无设备即可运行）
 cargo test --workspace --locked
 (cd app/src-tauri && cargo test --lib)
 
@@ -132,7 +140,7 @@ ANDROID_DESKTOP_TEST_SERIAL=99161FFAZ00AMH \
 
 本轮已验证：
 
-- 152 个 Rust 测试通过（player 61、audio/clipboard 44、engine 31 + device smoke 1、Tauri 15）。
+- 164 个 Rust 测试通过（player 61、audio/clipboard 44、engine 42 + device smoke 2、Tauri 15）。
 - 前端构建与 headless 浏览器交互测试通过（开发工具页设备信息、无线连接、logcat 刷新、应用信息、截图调用）。
 - Pixel 4 与 redroid 均验证：画布缩放、单窗口缩放、无音频自动回退、应用图标/版本/包名。
 - 安装包内包含 `resources/android-desktop-helper.dex`（SHA-256 与源文件一致）与 `scrcpy-server-v4.1.jar`。

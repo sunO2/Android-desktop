@@ -3,6 +3,9 @@ import type {
   AppInfo,
   Device,
   DeviceDetails,
+  PerfLaunchMetrics,
+  PerfRawSample,
+  PerfSessionInfo,
   PlayerInfo,
   ProbeResult,
   Settings,
@@ -61,6 +64,47 @@ export const api = {
 
   dumpViewHierarchy(serial: string): Promise<string> {
     return invoke<string>("dump_view_hierarchy", { serial, adbPath: null });
+  },
+
+  perfPrepare(
+    serial: string,
+    packageName: string,
+    resetGfx: boolean,
+  ): Promise<PerfSessionInfo> {
+    return invoke<PerfSessionInfo>("perf_prepare", {
+      serial,
+      package: packageName,
+      resetGfx,
+      adbPath: null,
+    });
+  },
+
+  perfSample(
+    serial: string,
+    packageName: string,
+    uid: number,
+    includePower: boolean,
+  ): Promise<PerfRawSample> {
+    return invoke<PerfRawSample>("perf_sample", {
+      serial,
+      package: packageName,
+      uid,
+      includePower,
+      adbPath: null,
+    });
+  },
+
+  perfLaunch(
+    serial: string,
+    packageName: string,
+    cold: boolean,
+  ): Promise<PerfLaunchMetrics> {
+    return invoke<PerfLaunchMetrics>("perf_launch", {
+      serial,
+      package: packageName,
+      cold,
+      adbPath: null,
+    });
   },
 
   uiSnapshot(serial: string, packageName: string): Promise<string | null> {

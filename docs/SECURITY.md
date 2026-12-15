@@ -179,6 +179,8 @@ The Tauri IPC surface is fixed and typed:
 | `capture_screenshot` | serial only; writes to the user's Pictures directory |
 | `dump_ui_hierarchy` / `dump_view_hierarchy` | serial only; fixed `uiautomator dump` / `dumpsys activity top` commands, View dump capped at 4 MiB |
 | `capture_ui_snapshot` | serial + validated package; snapshot RPC binds loopback only and uses a 32 MiB payload cap |
+| `perf_prepare` / `perf_sample` | package and UID validated; fixed `cmd package`, `dumpsys gfxinfo/battery/cpuinfo/meminfo/batterystats` commands only |
+| `perf_launch` | package validated; user-initiated `am force-stop`, `input keyevent HOME` and `am start -W` only |
 | `list_players` / `close_player` / `focus_player` | PID only |
 
 There is no `run_command`, `shell`, or arbitrary-file command. The engine's

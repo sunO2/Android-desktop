@@ -604,7 +604,7 @@ fn validate_address(address: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_package(package: &str) -> Result<()> {
+pub(crate) fn validate_package(package: &str) -> Result<()> {
     if package.is_empty()
         || !package
             .chars()

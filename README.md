@@ -337,6 +337,10 @@ Why no Shizuku:
     bright while unrelated layers fade. Adds a floor grid and glow, a D0…Dn
     depth ruler, a highlighted root-to-selection path line, orbit/pan/zoom,
     depth-aware picking and CSS-3D automatic fallback.
+12. ✅ **Performance lab**: cold/warm launch timing from `am start -W`, live FPS
+    and jank from `dumpsys gfxinfo` counter deltas (plus cumulative P50/P90/
+    P95/P99), app CPU and PSS/RSS memory, battery level/temperature/voltage and
+    per-UID batterystats power estimates, with live charts and a sample table.
 7. **Desktop canvas polish**: per-window thumbnails, multiple desktops.
 8. **Optional Android shell**: external-display Launcher/Taskbar for form A
    (needs a Kotlin/Compose app, not Tauri).

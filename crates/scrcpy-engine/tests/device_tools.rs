@@ -54,6 +54,23 @@ fn device_tools_smoke() {
     );
     assert!(hierarchy.contains("bounds="), "UI hierarchy missing bounds");
 
+    let perf_session = scrcpy_engine::perf::prepare(&adb, &serial, &package, false)
+        .expect("prepare performance session");
+    assert!(perf_session.uid > 0, "invalid perf uid");
+    assert_eq!(
+        perf_session.uid_label,
+        scrcpy_engine::perf::uid_label(perf_session.uid)
+    );
+    let perf_sample = scrcpy_engine::perf::sample(&adb, &serial, &package, perf_session.uid, true)
+        .expect("take performance sample");
+    assert!(perf_sample.battery.scale > 0);
+    assert!(perf_sample.battery.level <= perf_sample.battery.scale);
+    let launch = scrcpy_engine::perf::measure_launch(&adb, &serial, &package, false)
+        .expect("measure launch");
+    assert_eq!(launch.status, "ok");
+    assert!(!launch.activity.is_empty(), "launch activity is empty");
+    assert!(!launch.launch_state.is_empty(), "launch state is empty");
+
     let info = adb
         .package_info(&serial, &package)
         .expect("read package info");

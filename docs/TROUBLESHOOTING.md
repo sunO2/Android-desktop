@@ -524,6 +524,14 @@ fallback**.
   important than CPU usage.
 - Three.js is bundled into the app assets; the 3D view fetches no remote
   scripts, fonts or textures and works offline.
+- **Performance FPS is 0 or jank counters do not move:** `gfxinfo` only counts
+  frames actually drawn by the app. Interact with or scroll the app during the
+  test; a static screen legitimately renders zero new frames. Starting
+  monitoring resets the app's counters, so old frames are excluded.
+- **Performance power shows a placeholder:** `batterystats --charged` may have
+  no UID entry (just charged / no stats / OEM restriction) and its mAh values
+  are coarse. Run longer (one minute or more) and keep the app in the
+  foreground. CPU, memory, FPS and jank still work without it.
 - **Toolbar summary says Accessibility tree instead of Android View tree:**
   the device/OEM did not return a matching `View Hierarchy:` from
   `dumpsys activity top` (or another display's window size did not match the

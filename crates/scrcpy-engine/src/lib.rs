@@ -10,6 +10,7 @@ pub mod audio;
 pub mod diagnostics;
 pub mod error;
 pub mod integrity;
+pub mod perf;
 pub mod protocol;
 pub mod session;
 

@@ -35,6 +35,12 @@ import type {
   Locale,
   LogEntry,
   LogLevel,
+  PerfBatteryInfo,
+  PerfGfxInfo,
+  PerfLaunchMetrics,
+  PerfPowerInfo,
+  PerfRawSample,
+  PerfSessionInfo,
   PlayerInfo,
   Route,
   Settings,
@@ -94,6 +100,7 @@ type State = {
   apkPath: string;
   confirmClearPackage: string | null;
   inspector: InspectorState;
+  perf: PerfState;
 };
 
 type InspectorState = {
@@ -114,11 +121,72 @@ type InspectorState = {
   source: UiSource | null;
 };
 
+type PerfSampleRow = {
+  seq: number;
+  elapsedSec: number;
+  timestamp: number;
+  windowSec: number;
+  fps: number;
+  framesDelta: number;
+  jankWindowPercent: number;
+  jankyDelta: number;
+  gfxJankPercent: number;
+  totalFrames: number;
+  jankyFrames: number;
+  p50Ms: number;
+  p90Ms: number;
+  p95Ms: number;
+  p99Ms: number;
+  missedVsync: number;
+  slowUiThread: number;
+  slowDrawCommands: number;
+  frameDeadlineMissed: number;
+  cpuPercent: number;
+  totalCpuPercent: number;
+  memoryPssKb: number;
+  memoryRssKb: number;
+  battery: PerfBatteryInfo;
+  powerMah: number | null;
+  powerDeltaMah: number | null;
+  powerMw: number | null;
+  powerMa: number | null;
+  powerCpuMah: number | null;
+  powerFgMah: number | null;
+  powerBgMah: number | null;
+  powerWakeLockMah: number | null;
+  gfx: PerfGfxInfo;
+  rawPower: PerfPowerInfo | null;
+};
+
+type PerfLaunchRecord = PerfLaunchMetrics & { at: number };
+
+type PerfState = {
+  status: "idle" | "preparing" | "running" | "stopped" | "error";
+  error: string | null;
+  packageName: string;
+  intervalMs: number;
+  session: PerfSessionInfo | null;
+  samples: PerfSampleRow[];
+  startedAt: number | null;
+  lastSampleAt: number | null;
+  lastError: string | null;
+  latestPower: PerfPowerInfo | null;
+  powerRateMw: number | null;
+  powerRateMa: number | null;
+  powerRateDeltaMah: number | null;
+  launchBusy: "cold" | "warm" | null;
+  launchError: string | null;
+  coldLaunch: PerfLaunchRecord | null;
+  warmLaunch: PerfLaunchRecord | null;
+  launchHistory: PerfLaunchRecord[];
+};
+
 const ROUTES: { id: Route; icon: IconName; label: MessageKey }[] = [
   { id: "overview", icon: "overview", label: "nav.overview" },
   { id: "apps", icon: "apps", label: "nav.apps" },
   { id: "windows", icon: "windows", label: "nav.windows" },
   { id: "inspector", icon: "layers", label: "nav.inspector" },
+  { id: "perf", icon: "activity", label: "nav.perf" },
   { id: "tools", icon: "terminal", label: "nav.tools" },
   { id: "settings", icon: "settings", label: "nav.settings" },
 ];
@@ -128,6 +196,7 @@ const ROUTE_META: Record<Route, { title: MessageKey; subtitle: MessageKey }> = {
   apps: { title: "route.apps.title", subtitle: "route.apps.subtitle" },
   windows: { title: "route.windows.title", subtitle: "route.windows.subtitle" },
   inspector: { title: "route.inspector.title", subtitle: "route.inspector.subtitle" },
+  perf: { title: "route.perf.title", subtitle: "route.perf.subtitle" },
   tools: { title: "route.tools.title", subtitle: "route.tools.subtitle" },
   settings: { title: "route.settings.title", subtitle: "route.settings.subtitle" },
 };
@@ -197,6 +266,26 @@ const state: State = {
     contentUrl: null,
     showContent: true,
     source: null,
+  },
+  perf: {
+    status: "idle",
+    error: null,
+    packageName: "",
+    intervalMs: 1000,
+    session: null,
+    samples: [],
+    startedAt: null,
+    lastSampleAt: null,
+    lastError: null,
+    latestPower: null,
+    powerRateMw: null,
+    powerRateMa: null,
+    powerRateDeltaMah: null,
+    launchBusy: null,
+    launchError: null,
+    coldLaunch: null,
+    warmLaunch: null,
+    launchHistory: [],
   },
 };
 
@@ -416,6 +505,10 @@ function render(): void {
   if (state.route !== "inspector") {
     inspectorRenderToken++;
     takeInspector3dView();
+  }
+  if (state.route !== "perf" && state.perf.status === "running") {
+    stopPerfTimer();
+    state.perf.status = "stopped";
   }
   const snapshot = captureFocus();
   document.documentElement.lang = state.locale;
@@ -644,6 +737,8 @@ function renderView(): HTMLElement {
       return renderWindowsView();
     case "inspector":
       return renderInspectorView();
+    case "perf":
+      return renderPerfView();
     case "tools":
       return renderToolsView();
     case "settings":
@@ -5246,6 +5341,1212 @@ function renderInspectorSidebar(insp: InspectorState): HTMLElement {
 }
 
 /* ------------------------------------------------------------------ */
+/* Performance lab                                                     */
+/* ------------------------------------------------------------------ */
+
+let perfTimer: number | null = null;
+let perfTickInFlight = false;
+let perfSequence = 0;
+let perfPowerBaseline: {
+  at: number;
+  foregroundMah: number;
+  powerMah: number;
+  cpuMah: number;
+} | null = null;
+
+function stopPerfTimer(): void {
+  if (perfTimer !== null) {
+    window.clearTimeout(perfTimer);
+    perfTimer = null;
+  }
+}
+
+function resetPerfState(): void {
+  stopPerfTimer();
+  perfTickInFlight = false;
+  perfSequence = 0;
+  perfPowerBaseline = null;
+  state.perf = {
+    status: "idle",
+    error: null,
+    packageName: "",
+    intervalMs: 1000,
+    session: null,
+    samples: [],
+    startedAt: null,
+    lastSampleAt: null,
+    lastError: null,
+    latestPower: null,
+    powerRateMw: null,
+    powerRateMa: null,
+    powerRateDeltaMah: null,
+    launchBusy: null,
+    launchError: null,
+    coldLaunch: null,
+    warmLaunch: null,
+    launchHistory: [],
+  };
+}
+
+function perfPackageValid(packageName: string): boolean {
+  return /^[A-Za-z0-9_.]+$/.test(packageName);
+}
+
+function perfElapsed(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
+
+function perfNumber(value: number | null | undefined, digits = 1): string {
+  return value === null || value === undefined || !Number.isFinite(value)
+    ? "—"
+    : value.toFixed(digits);
+}
+
+function perfMb(kb: number): string {
+  return (kb / 1024).toFixed(1);
+}
+
+function perfStatusKey(status: PerfState["status"]): MessageKey {
+  switch (status) {
+    case "preparing":
+      return "perf.status.preparing";
+    case "running":
+      return "perf.status.running";
+    case "stopped":
+      return "perf.status.stopped";
+    case "error":
+      return "perf.status.error";
+    case "idle":
+    default:
+      return "perf.status.idle";
+  }
+}
+
+async function startPerfMonitoring(): Promise<void> {
+  const device = currentDevice();
+  if (!device) {
+    toast("error", tr("perf.noDevice"));
+    return;
+  }
+  const packageName = state.perf.packageName.trim();
+  if (!perfPackageValid(packageName)) {
+    toast("error", tr("perf.invalidPackage"));
+    return;
+  }
+  stopPerfTimer();
+  perfSequence = 0;
+  perfPowerBaseline = null;
+  const perf = state.perf;
+  perf.packageName = packageName;
+  perf.status = "preparing";
+  perf.error = null;
+  perf.lastError = null;
+  perf.session = null;
+  perf.samples = [];
+  perf.startedAt = null;
+  perf.lastSampleAt = null;
+  perf.latestPower = null;
+  perf.powerRateMw = null;
+  perf.powerRateMa = null;
+  perf.powerRateDeltaMah = null;
+  render();
+  try {
+    const session = await api.perfPrepare(device.serial, packageName, true);
+    if (currentDevice()?.serial !== device.serial) {
+      return;
+    }
+    if (state.route !== "perf" || state.perf.status !== "preparing") {
+      if (state.perf.status === "preparing") {
+        state.perf.status = "stopped";
+      }
+      return;
+    }
+    state.perf.session = session;
+    state.perf.status = "running";
+    state.perf.startedAt = Date.now();
+    render();
+    toast("success", tr("perf.started", { package: packageName }));
+    void collectPerfSample();
+  } catch (error) {
+    if (currentDevice()?.serial !== device.serial) {
+      return;
+    }
+    state.perf.status = "error";
+    state.perf.error = errorText(error);
+    if (state.route === "perf") {
+      render();
+    }
+    toastWithDetail(tr("perf.prepareFailed"), state.perf.error);
+  }
+}
+
+function stopPerfMonitoring(): void {
+  stopPerfTimer();
+  if (state.perf.status === "running" || state.perf.status === "preparing") {
+    state.perf.status = "stopped";
+  }
+  render();
+}
+
+function clearPerfData(): void {
+  const perf = state.perf;
+  perf.samples = [];
+  perf.launchHistory = [];
+  perf.coldLaunch = null;
+  perf.warmLaunch = null;
+  perf.launchError = null;
+  perf.error = null;
+  perf.lastError = null;
+  perf.latestPower = null;
+  perf.powerRateMw = null;
+  perf.powerRateMa = null;
+  perf.powerRateDeltaMah = null;
+  perfPowerBaseline = null;
+  perfSequence = 0;
+  if (perf.status === "running") {
+    perf.startedAt = Date.now();
+    updatePerfLive();
+  } else if (perf.status !== "preparing") {
+    perf.status = "idle";
+    perf.session = null;
+    perf.startedAt = null;
+    
+    perf.lastSampleAt = null;
+    render();
+  }
+}
+
+function schedulePerfTick(): void {
+  stopPerfTimer();
+  if (state.perf.status !== "running" || state.route !== "perf") {
+    return;
+  }
+  perfTimer = window.setTimeout(() => {
+    perfTimer = null;
+    void collectPerfSample();
+  }, state.perf.intervalMs);
+}
+
+function processPerfSample(raw: PerfRawSample, includePower: boolean): void {
+  const perf = state.perf;
+  const now = Date.now();
+  const previous = perf.samples[perf.samples.length - 1] ?? null;
+  const windowSec = previous
+    ? Math.max(0.001, (now - previous.timestamp) / 1000)
+    : 0;
+  let framesDelta = 0;
+  let jankyDelta = 0;
+  if (previous) {
+    const deltaFrames = raw.gfx.totalFrames - previous.totalFrames;
+    const deltaJanky = raw.gfx.jankyFrames - previous.jankyFrames;
+    if (deltaFrames >= 0) {
+      framesDelta = deltaFrames;
+      jankyDelta = Math.max(0, deltaJanky);
+    }
+  }
+  const fps = windowSec > 0 ? framesDelta / windowSec : 0;
+  const jankWindowPercent =
+    framesDelta > 0 ? (jankyDelta / framesDelta) * 100 : 0;
+
+  let latestPower = perf.latestPower;
+  if (includePower && raw.power) {
+    latestPower = raw.power;
+    if (!perfPowerBaseline) {
+      perfPowerBaseline = {
+        at: now,
+        foregroundMah: raw.power.foregroundMah,
+        powerMah: raw.power.uidPowerMah,
+        cpuMah: raw.power.cpuMah,
+      };
+    } else {
+      const elapsedSec = (now - perfPowerBaseline.at) / 1000;
+      const foregroundDelta =
+        raw.power.foregroundMah - perfPowerBaseline.foregroundMah;
+      const totalDelta = raw.power.uidPowerMah - perfPowerBaseline.powerMah;
+      // `fg:` has finer precision than the integer UID total; prefer it while
+      // the app is in the foreground and fall back to the UID total.
+      const deltaMah =
+        foregroundDelta > 0 ? foregroundDelta : Math.max(0, totalDelta);
+      if (deltaMah >= 0) {
+        perf.powerRateDeltaMah = deltaMah;
+        if (elapsedSec >= 3) {
+          const elapsedHours = elapsedSec / 3600;
+          perf.powerRateMa = deltaMah / elapsedHours;
+          perf.powerRateMw =
+            perf.powerRateMa * (raw.battery.voltageMv / 1000);
+        }
+      }
+    }
+    perf.latestPower = latestPower;
+  }
+
+  const row: PerfSampleRow = {
+    seq: ++perfSequence,
+    elapsedSec: perf.startedAt ? (now - perf.startedAt) / 1000 : 0,
+    timestamp: now,
+    windowSec,
+    fps,
+    framesDelta,
+    jankWindowPercent,
+    jankyDelta,
+    gfxJankPercent: raw.gfx.jankyPercent,
+    totalFrames: raw.gfx.totalFrames,
+    jankyFrames: raw.gfx.jankyFrames,
+    p50Ms: raw.gfx.p50Ms,
+    p90Ms: raw.gfx.p90Ms,
+    p95Ms: raw.gfx.p95Ms,
+    p99Ms: raw.gfx.p99Ms,
+    missedVsync: raw.gfx.missedVsync,
+    slowUiThread: raw.gfx.slowUiThread,
+    slowDrawCommands: raw.gfx.slowDrawCommands,
+    frameDeadlineMissed: raw.gfx.frameDeadlineMissed,
+    cpuPercent: raw.cpuPercent,
+    totalCpuPercent: raw.totalCpuPercent,
+    memoryPssKb: raw.memoryPssKb,
+    memoryRssKb: raw.memoryRssKb,
+    battery: raw.battery,
+    powerMah: latestPower?.uidPowerMah ?? null,
+    powerDeltaMah: perf.powerRateDeltaMah,
+    powerMw: perf.powerRateMw,
+    powerMa: perf.powerRateMa,
+    powerCpuMah: latestPower?.cpuMah ?? null,
+    powerFgMah: latestPower?.foregroundMah ?? null,
+    powerBgMah: latestPower?.backgroundMah ?? null,
+    powerWakeLockMah: latestPower?.wakeLockMah ?? null,
+    gfx: raw.gfx,
+    rawPower: includePower ? raw.power : null,
+  };
+  perf.samples.push(row);
+  if (perf.samples.length > 3600) {
+    perf.samples.splice(0, perf.samples.length - 3600);
+  }
+  perf.lastSampleAt = now;
+  perf.lastError = null;
+}
+
+async function collectPerfSample(): Promise<void> {
+  if (perfTickInFlight || state.perf.status !== "running") {
+    return;
+  }
+  const device = currentDevice();
+  const session = state.perf.session;
+  if (!device || !session) {
+    return;
+  }
+  if (state.route !== "perf") {
+    stopPerfTimer();
+    state.perf.status = "stopped";
+    return;
+  }
+  perfTickInFlight = true;
+  const includePower =
+    state.perf.samples.length === 0 || state.perf.samples.length % 5 === 0;
+  try {
+    const raw = await api.perfSample(
+      device.serial,
+      session.package,
+      session.uid,
+      includePower,
+    );
+    if (
+      currentDevice()?.serial !== device.serial ||
+      state.perf.session?.package !== session.package
+    ) {
+      return;
+    }
+    if (state.perf.status !== "running" || state.route !== "perf") {
+      return;
+    }
+    processPerfSample(raw, includePower);
+    updatePerfLive();
+  } catch (error) {
+    if (
+      currentDevice()?.serial === device.serial &&
+      state.perf.session?.package === session.package
+    ) {
+      state.perf.lastError = errorText(error);
+      if (state.route === "perf") {
+        updatePerfLive();
+      }
+    }
+  } finally {
+    perfTickInFlight = false;
+    schedulePerfTick();
+  }
+}
+
+function updatePerfLive(): void {
+  const sessionBox = document.getElementById("perf-session-info");
+  if (sessionBox) {
+    sessionBox.replaceChildren(...renderPerfSessionInfo());
+  }
+  const metrics = document.getElementById("perf-metrics");
+  if (metrics) {
+    metrics.replaceChildren(...renderPerfMetricCards());
+  }
+  const charts = document.getElementById("perf-charts");
+  if (charts) {
+    charts.replaceChildren(...renderPerfCharts());
+  }
+  const samples = document.getElementById("perf-samples");
+  if (samples) {
+    samples.replaceChildren(renderPerfSamplesSection());
+  }
+}
+
+async function runPerfLaunch(cold: boolean): Promise<void> {
+  const device = currentDevice();
+  if (!device) {
+    toast("error", tr("perf.noDevice"));
+    return;
+  }
+  const packageName = state.perf.packageName.trim();
+  if (!perfPackageValid(packageName)) {
+    toast("error", tr("perf.invalidPackage"));
+    return;
+  }
+  if (state.perf.status === "preparing" || state.perf.status === "running") {
+    return;
+  }
+  state.perf.packageName = packageName;
+  state.perf.launchBusy = cold ? "cold" : "warm";
+  state.perf.launchError = null;
+  render();
+  try {
+    const metrics = await api.perfLaunch(device.serial, packageName, cold);
+    if (currentDevice()?.serial !== device.serial) {
+      return;
+    }
+    const record: PerfLaunchRecord = { ...metrics, at: Date.now() };
+    if (cold) {
+      state.perf.coldLaunch = record;
+    } else {
+      state.perf.warmLaunch = record;
+    }
+    state.perf.launchHistory = [record, ...state.perf.launchHistory].slice(0, 12);
+    toast(
+      "success",
+      tr("perf.launch.done", {
+        state: record.launchState,
+        total: record.totalMs,
+      }),
+    );
+  } catch (error) {
+    if (currentDevice()?.serial === device.serial) {
+      state.perf.launchError = errorText(error);
+      toastWithDetail(tr("perf.launch.failed"), state.perf.launchError);
+    }
+  } finally {
+    state.perf.launchBusy = null;
+    if (state.route === "perf") {
+      render();
+    }
+  }
+}
+
+function renderPerfSessionInfo(): HTMLElement[] {
+  const perf = state.perf;
+  const tone =
+    perf.status === "running"
+      ? "online"
+      : perf.status === "error"
+        ? "danger"
+        : perf.status === "preparing"
+          ? "busy"
+          : "idle";
+  const nodes: HTMLElement[] = [
+    el(
+      "div",
+      { class: "perf-session" },
+      el(
+        "span",
+        { class: `status-pill ${tone}` },
+        el("span", { class: "dot" }),
+        el("span", { text: tr(perfStatusKey(perf.status)) }),
+      ),
+      perf.session
+        ? el("span", {
+            class: "perf-chip",
+            attrs: { title: perf.session.activity },
+            text: `${tr("perf.session.activity")}: ${perf.session.activity}`,
+          })
+        : null,
+      perf.session
+        ? el("span", {
+            class: "perf-chip",
+            text: `${tr("perf.session.uid")}: ${perf.session.uid} (${perf.session.uidLabel})`,
+          })
+        : null,
+      perf.session?.gfxReset
+        ? el("span", {
+            class: "perf-chip is-ok",
+            text: tr("perf.session.gfxReset"),
+          })
+        : null,
+      perf.session
+        ? el("span", {
+            class: "perf-chip",
+            text: tr("perf.session.samples", { count: perf.samples.length }),
+          })
+        : null,
+      perf.error
+        ? el("span", {
+            class: "perf-inline-error",
+            text: perf.error,
+          })
+        : null,
+      perf.lastError
+        ? el("span", {
+            class: "perf-inline-error",
+            text: tr("perf.error", { error: shorten(perf.lastError) }),
+          })
+        : null,
+    ),
+  ];
+  return nodes;
+}
+
+function perfMetricCard(
+  key: string,
+  label: string,
+  value: string,
+  sub: string,
+): HTMLElement {
+  return el(
+    "article",
+    { class: `perf-metric perf-metric-${key}` },
+    el("span", { class: "perf-metric-label", text: label }),
+    el("strong", { class: "perf-metric-value", text: value }),
+    el("span", { class: "perf-metric-sub", text: sub }),
+  );
+}
+
+function renderPerfMetricCards(): HTMLElement[] {
+  const perf = state.perf;
+  const latest = perf.samples[perf.samples.length - 1] ?? null;
+  const battery = latest?.battery ?? null;
+  const fpsSub = latest
+    ? tr("perf.metric.fpsSub", {
+        frames: latest.framesDelta,
+        seconds: latest.windowSec.toFixed(1),
+        p50: latest.p50Ms,
+        p90: latest.p90Ms,
+        p99: latest.p99Ms,
+      })
+    : tr("perf.chart.empty");
+  const jankSub = latest
+    ? tr("perf.metric.jankSub", {
+        janky: latest.jankyFrames,
+        total: latest.totalFrames,
+        percent: latest.gfxJankPercent.toFixed(2),
+        vsync: latest.missedVsync,
+      })
+    : tr("perf.chart.empty");
+  const cpuSub = latest
+    ? tr("perf.metric.cpuSub", {
+        total: latest.totalCpuPercent.toFixed(1),
+      })
+    : tr("perf.chart.empty");
+  const memorySub = latest
+    ? tr("perf.metric.memorySub", { rss: perfMb(latest.memoryRssKb) })
+    : tr("perf.chart.empty");
+  let powerValue = "—";
+  let powerSub = tr("perf.chart.empty");
+  if (latest && latest.powerMw !== null) {
+    powerValue = `${latest.powerMw.toFixed(2)} mW`;
+    powerSub = tr("perf.metric.powerSub", {
+      ma: perfNumber(latest.powerMa, 2),
+      delta: perfNumber(latest.powerDeltaMah, 3),
+      mah: perfNumber(latest.powerMah, 2),
+    });
+  } else if (latest && latest.powerMah !== null) {
+    powerValue = `${latest.powerMah.toFixed(2)} mAh`;
+    powerSub = tr("perf.metric.powerSubNoDelta", {
+      mah: latest.powerMah.toFixed(2),
+    });
+  }
+  const batteryValue = battery
+    ? `${battery.level}%`
+    : "—";
+  const batterySub = battery
+    ? tr("perf.metric.batterySub", {
+        level: battery.level,
+        temp: battery.temperatureC.toFixed(1),
+        voltage: battery.voltageMv,
+        status: battery.status,
+      })
+    : tr("perf.chart.empty");
+  return [
+    perfMetricCard("fps", tr("perf.metric.fps"), latest ? latest.fps.toFixed(1) : "—", fpsSub),
+    perfMetricCard(
+      "jank",
+      tr("perf.metric.jank"),
+      latest ? `${latest.jankWindowPercent.toFixed(1)}%` : "—",
+      jankSub,
+    ),
+    perfMetricCard(
+      "cpu",
+      tr("perf.metric.cpu"),
+      latest ? `${latest.cpuPercent.toFixed(1)}%` : "—",
+      cpuSub,
+    ),
+    perfMetricCard(
+      "memory",
+      tr("perf.metric.memory"),
+      latest ? `${perfMb(latest.memoryPssKb)} MB` : "—",
+      memorySub,
+    ),
+    perfMetricCard("power", tr("perf.metric.power"), powerValue, powerSub),
+    perfMetricCard("battery", tr("perf.metric.battery"), batteryValue, batterySub),
+  ];
+}
+
+function perfSvgElement<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number>,
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) {
+    node.setAttribute(name, String(value));
+  }
+  return node;
+}
+
+function perfLineChart(
+  title: string,
+  samples: PerfSampleRow[],
+  series: {
+    label: string;
+    color: string;
+    value: (sample: PerfSampleRow) => number | null;
+  }[],
+  fixedMax: number | null,
+  emptyText: string,
+  formatTick: (value: number) => string = (value) => value.toFixed(0),
+): HTMLElement {
+  const card = el("section", { class: "panel perf-chart" });
+  const head = el(
+    "div",
+    { class: "perf-chart-head" },
+    el("h3", { text: title }),
+    el(
+      "div",
+      { class: "perf-legend" },
+      ...series.map((item) =>
+        el(
+          "span",
+          { class: "perf-legend-item" },
+          el("i", { attrs: { style: `background:${item.color}` } }),
+          item.label,
+        ),
+      ),
+    ),
+  );
+  card.append(head);
+  const windowSamples = samples.slice(-60);
+  const allValues = windowSamples.flatMap((sample) =>
+    series
+      .map((item) => item.value(sample))
+      .filter((value): value is number => value !== null && Number.isFinite(value)),
+  );
+  if (windowSamples.length === 0 || allValues.length === 0) {
+    card.append(el("div", { class: "perf-chart-empty", text: emptyText }));
+    return card;
+  }
+  const computedMax = Math.max(1, ...allValues);
+  const max =
+    fixedMax ??
+    (computedMax <= 5
+      ? 5
+      : Math.ceil(computedMax / 5) * 5);
+  const width = 340;
+  const height = 128;
+  const left = 34;
+  const right = 8;
+  const top = 10;
+  const bottom = 16;
+  const plotW = width - left - right;
+  const plotH = height - top - bottom;
+  const svg = perfSvgElement("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    preserveAspectRatio: "none",
+    class: "perf-chart-svg",
+    role: "img",
+  });
+  for (let grid = 0; grid <= 2; grid++) {
+    const y = top + (plotH * grid) / 2;
+    const tick = max * (1 - grid / 2);
+    svg.append(
+      perfSvgElement("line", {
+        x1: left,
+        y1: y,
+        x2: width - right,
+        y2: y,
+        class: "perf-chart-grid",
+      }),
+      perfSvgElement("text", {
+        x: left - 5,
+        y: y + 3,
+        "text-anchor": "end",
+        class: "perf-chart-tick",
+      }),
+    );
+    const textNode = svg.lastElementChild as SVGTextElement | null;
+    if (textNode) {
+      textNode.textContent = formatTick(tick);
+    }
+  }
+  const count = windowSamples.length;
+  for (const item of series) {
+    const points: string[] = [];
+    windowSamples.forEach((sample, index) => {
+      const value = item.value(sample);
+      if (value === null || !Number.isFinite(value)) {
+        return;
+      }
+      const x =
+        left + (count <= 1 ? plotW / 2 : (index / (count - 1)) * plotW);
+      const y = top + plotH - (Math.min(max, Math.max(0, value)) / max) * plotH;
+      points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    });
+    if (points.length > 0) {
+      svg.append(
+        perfSvgElement("polyline", {
+          points: points.join(" "),
+          fill: "none",
+          stroke: item.color,
+          "stroke-width": 2,
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+          class: "perf-chart-line",
+        }),
+      );
+      const last = points[points.length - 1].split(",");
+      svg.append(
+        perfSvgElement("circle", {
+          cx: last[0],
+          cy: last[1],
+          r: 3,
+          fill: item.color,
+          class: "perf-chart-dot",
+        }),
+      );
+    }
+  }
+  card.append(svg);
+  return card;
+}
+
+function renderPerfCharts(): HTMLElement[] {
+  const samples = state.perf.samples;
+  return [
+    perfLineChart(
+      tr("perf.chart.fps"),
+      samples,
+      [
+        {
+          label: tr("perf.chart.fpsSeries"),
+          color: "#34d399",
+          value: (sample) => sample.fps,
+        },
+      ],
+      null,
+      tr("perf.chart.empty"),
+      (value) => value.toFixed(0),
+    ),
+    perfLineChart(
+      tr("perf.chart.jank"),
+      samples,
+      [
+        {
+          label: tr("perf.chart.jankSeries"),
+          color: "#fbbf24",
+          value: (sample) => sample.jankWindowPercent,
+        },
+        {
+          label: tr("perf.chart.cpuSeries"),
+          color: "#60a5fa",
+          value: (sample) => sample.cpuPercent,
+        },
+      ],
+      100,
+      tr("perf.chart.empty"),
+      (value) => `${value.toFixed(0)}%`,
+    ),
+    perfLineChart(
+      tr("perf.chart.power"),
+      samples,
+      [
+        {
+          label: tr("perf.chart.powerSeries"),
+          color: "#f472b6",
+          value: (sample) => sample.powerMw,
+        },
+      ],
+      null,
+      samples.length === 0
+        ? tr("perf.chart.empty")
+        : tr("perf.chart.powerPending"),
+      (value) => value.toFixed(1),
+    ),
+  ];
+}
+
+function renderPerfSamplesSection(): HTMLElement {
+  const samples = state.perf.samples;
+  const rows = samples
+    .slice(-80)
+    .reverse()
+    .map((sample) =>
+      el(
+        "tr",
+        {},
+        el("td", { class: "mono", text: perfElapsed(sample.elapsedSec) }),
+        el("td", { class: "mono", text: sample.fps.toFixed(1) }),
+        el("td", {
+          class: "mono",
+          text: `${sample.jankWindowPercent.toFixed(1)}% (${sample.jankyDelta}/${sample.framesDelta})`,
+        }),
+        el("td", { class: "mono", text: sample.cpuPercent.toFixed(1) }),
+        el("td", {
+          class: "mono",
+          text: `${perfMb(sample.memoryPssKb)} / ${perfMb(sample.memoryRssKb)}`,
+        }),
+        el("td", {
+          class: "mono",
+          text: sample.powerMw !== null ? sample.powerMw.toFixed(2) : "—",
+        }),
+        el("td", {
+          class: "mono",
+          text: `${sample.battery.level}% · ${sample.battery.temperatureC.toFixed(1)}°C`,
+        }),
+        el("td", {
+          class: "mono",
+          text: `${sample.p50Ms}/${sample.p90Ms}/${sample.p99Ms}ms`,
+        }),
+      ),
+    );
+  const table = el(
+    "div",
+    { class: "perf-table-wrap" },
+    el(
+      "table",
+      { class: "perf-table" },
+      el(
+        "thead",
+        {},
+        el(
+          "tr",
+          {},
+          el("th", { text: tr("perf.samples.time") }),
+          el("th", { text: tr("perf.samples.fps") }),
+          el("th", { text: tr("perf.samples.jank") }),
+          el("th", { text: tr("perf.samples.cpu") }),
+          el("th", { text: tr("perf.samples.mem") }),
+          el("th", { text: tr("perf.samples.power") }),
+          el("th", { text: tr("perf.samples.batteryTemp") }),
+          el("th", { text: tr("perf.samples.percentiles") }),
+        ),
+      ),
+      el(
+        "tbody",
+        {},
+        ...(rows.length > 0
+          ? rows
+          : [
+              el(
+                "tr",
+                {},
+                el("td", {
+                  class: "perf-table-empty",
+                  attrs: { colspan: 8 },
+                  text: tr("perf.samples.empty"),
+                }),
+              ),
+            ]),
+      ),
+    ),
+  );
+  return el(
+    "section",
+    { class: "panel perf-samples-card" },
+    el(
+      "div",
+      { class: "perf-card-head" },
+      el("h3", { text: tr("perf.samples.title") }),
+      el("p", { class: "perf-hint", text: tr("perf.samples.rate") }),
+    ),
+    table,
+  );
+}
+
+function renderPerfLaunchPanel(): HTMLElement {
+  const perf = state.perf;
+  const disabled =
+    perf.status === "preparing" ||
+    perf.status === "running" ||
+    perf.launchBusy !== null;
+  const launchButton = (cold: boolean): HTMLElement => {
+    const busy = perf.launchBusy === (cold ? "cold" : "warm");
+    return el(
+      "button",
+      {
+        class: `btn ${cold ? "primary" : "secondary"} sm`,
+        attrs: {
+          type: "button",
+          disabled,
+          "data-focus": cold ? "perf-launch-cold" : "perf-launch-warm",
+        },
+        on: { click: () => void runPerfLaunch(cold) },
+      },
+      busy ? spinner("spinner sm") : icon("play", "icon sm"),
+      el("span", {
+        text: busy
+          ? tr("perf.launch.running")
+          : tr(cold ? "perf.launch.cold" : "perf.launch.warm"),
+      }),
+    );
+  };
+  const launchCard = (
+    title: string,
+    record: PerfLaunchRecord | null,
+  ): HTMLElement =>
+    el(
+      "div",
+      { class: "perf-launch-card" },
+      el("span", { class: "perf-metric-label", text: title }),
+      record
+        ? el(
+            "div",
+            { class: "perf-launch-result" },
+            el(
+              "strong",
+              { class: "perf-launch-total" },
+              `${record.totalMs} ms`,
+            ),
+            el(
+              "dl",
+              { class: "perf-launch-dl" },
+              el(
+                "div",
+                {},
+                el("dt", { text: tr("perf.launch.wait") }),
+                el("dd", { text: `${record.waitMs} ms` }),
+              ),
+              el(
+                "div",
+                {},
+                el("dt", { text: tr("perf.launch.state") }),
+                el("dd", { text: record.launchState }),
+              ),
+              el(
+                "div",
+                {},
+                el("dt", { text: tr("perf.launch.activity") }),
+                el("dd", { text: record.activity || "—" }),
+              ),
+            ),
+          )
+        : el("p", {
+            class: "perf-muted",
+            text: tr("perf.launch.none"),
+          }),
+    );
+
+  const historyRows = perf.launchHistory.map((record) =>
+    el(
+      "tr",
+      {},
+      el("td", {
+        text: tr(
+          record.cold ? "perf.launch.kind.cold" : "perf.launch.kind.warm",
+        ),
+      }),
+      el("td", { class: "mono", text: record.launchState }),
+      el("td", { class: "mono", text: `${record.totalMs} ms` }),
+      el("td", { class: "mono", text: `${record.waitMs} ms` }),
+      el("td", {
+        class: "perf-activity-cell",
+        text: record.activity || "—",
+      }),
+    ),
+  );
+
+  return el(
+    "section",
+    { class: "panel perf-launch-panel" },
+    el(
+      "div",
+      { class: "perf-card-head" },
+      el("div", {}, 
+        el("h3", { text: tr("perf.launch.title") }),
+        el("p", { class: "perf-hint", text: tr("perf.launch.hint") }),
+      ),
+      el(
+        "div",
+        { class: "perf-launch-actions" },
+        launchButton(true),
+        launchButton(false),
+      ),
+    ),
+    perf.launchError
+      ? el("p", {
+          class: "perf-inline-error",
+          text: perf.launchError,
+        })
+      : null,
+    el(
+      "div",
+      { class: "perf-launch-grid" },
+      launchCard(tr("perf.launch.kind.cold"), perf.coldLaunch),
+      launchCard(tr("perf.launch.kind.warm"), perf.warmLaunch),
+    ),
+    historyRows.length > 0
+      ? el(
+          "div",
+          { class: "perf-table-wrap perf-launch-history" },
+          el(
+            "table",
+            { class: "perf-table" },
+            el(
+              "thead",
+              {},
+              el(
+                "tr",
+                {},
+                el("th", { text: tr("perf.launch.type") }),
+                el("th", { text: tr("perf.launch.state") }),
+                el("th", { text: tr("perf.launch.total") }),
+                el("th", { text: tr("perf.launch.wait") }),
+                el("th", { text: tr("perf.launch.activity") }),
+              ),
+            ),
+            el("tbody", {}, ...historyRows),
+          ),
+        )
+      : null,
+  );
+}
+
+function renderPerfToolbar(): HTMLElement {
+  const perf = state.perf;
+  const device = currentDevice();
+  const busy = perf.status === "preparing";
+  const running = perf.status === "running";
+  return el(
+    "section",
+    { class: "inspector-toolbar perf-toolbar" },
+    el(
+      "div",
+      { class: "inspector-toolbar-copy" },
+      el(
+        "div",
+        { class: "toolbar-title" },
+        icon("activity", "icon sm"),
+        el("strong", { text: tr("perf.title") }),
+      ),
+      el("p", { class: "toolbar-hint", text: tr("perf.hint") }),
+    ),
+    el(
+      "div",
+      { class: "inspector-toolbar-actions" },
+      el(
+        "button",
+        {
+          class: "btn primary sm",
+          attrs: {
+            type: "button",
+            disabled: !device || busy || running,
+            "data-focus": "perf-start",
+          },
+          on: { click: () => void startPerfMonitoring() },
+        },
+        busy ? spinner("spinner sm") : icon("play", "icon sm"),
+        el("span", {
+          text: busy ? tr("perf.preparing") : tr("perf.start"),
+        }),
+      ),
+      el(
+        "button",
+        {
+          class: "btn ghost sm",
+          attrs: {
+            type: "button",
+            disabled: !running && !busy,
+            "data-focus": "perf-stop",
+          },
+          on: { click: stopPerfMonitoring },
+        },
+        icon("close", "icon sm"),
+        el("span", { text: tr("perf.stop") }),
+      ),
+      el(
+        "button",
+        {
+          class: "btn ghost sm",
+          attrs: {
+            type: "button",
+            disabled: busy,
+            "data-focus": "perf-clear",
+          },
+          on: { click: clearPerfData },
+        },
+        icon("trash", "icon sm"),
+        el("span", { text: tr("perf.clear") }),
+      ),
+    ),
+  );
+}
+
+function renderPerfConfig(): HTMLElement {
+  const perf = state.perf;
+  const locked = perf.status === "preparing" || perf.status === "running";
+  const packageInput = el("input", {
+    class: "input perf-package-input",
+    attrs: {
+      type: "text",
+      value: perf.packageName,
+      list: "perf-app-options",
+      placeholder: tr("perf.packagePlaceholder"),
+      spellcheck: "false",
+      autocomplete: "off",
+      disabled: locked,
+      "data-focus": "perf-package",
+    },
+    on: {
+      input: (event) => {
+        state.perf.packageName = (event.target as HTMLInputElement).value;
+      },
+    },
+  });
+  const options = state.packages.map((app) =>
+    el("option", {
+      attrs: { value: app.package },
+      text: app.label
+        ? `${app.label}${app.versionName ? ` · ${app.versionName}` : ""}`
+        : app.package,
+    }),
+  );
+  const intervalSelect = el(
+    "select",
+    {
+      class: "input perf-select",
+      attrs: {
+        "data-focus": "perf-interval",
+        "aria-label": tr("perf.interval"),
+      },
+      on: {
+        change: (event) => {
+          state.perf.intervalMs = Number((event.target as HTMLSelectElement).value);
+          if (state.perf.status === "running") {
+            schedulePerfTick();
+          }
+        },
+      },
+    },
+    ...[500, 1000, 2000].map((ms) =>
+      el("option", {
+        attrs: { value: String(ms), selected: perf.intervalMs === ms },
+        text: tr(
+          ms === 500
+            ? "perf.interval.500"
+            : ms === 2000
+              ? "perf.interval.2000"
+              : "perf.interval.1000",
+        ),
+      }),
+    ),
+  );
+  return el(
+    "section",
+    { class: "panel perf-config" },
+    el(
+      "label",
+      { class: "perf-field perf-field-package" },
+      el("span", { text: tr("perf.package") }),
+      packageInput,
+      el("datalist", { attrs: { id: "perf-app-options" } }, ...options),
+    ),
+    el(
+      "label",
+      { class: "perf-field perf-field-interval" },
+      el("span", { text: tr("perf.interval") }),
+      intervalSelect,
+    ),
+    el(
+      "span",
+      { class: "perf-config-note" },
+      icon("info", "icon sm"),
+      el("span", { text: tr("perf.configNote") }),
+    ),
+  );
+}
+
+function renderPerfView(): HTMLElement {
+  const view = el("div", { class: "view view-perf" });
+  const device = currentDevice();
+  if (!device) {
+    view.append(
+      emptyState(
+        "activity",
+        tr("inspector.noDevice.title"),
+        tr("inspector.noDevice.body"),
+        el(
+          "button",
+          {
+            class: "btn secondary",
+            attrs: { type: "button", "data-focus": "perf-go-overview" },
+            on: { click: () => navigate("overview") },
+          },
+          icon("phone"),
+          el("span", { text: tr("apps.goOverview") }),
+        ),
+      ),
+    );
+    return view;
+  }
+  if (!state.perf.packageName) {
+    state.perf.packageName =
+      state.focusPackage ||
+      state.selectedApps[0] ||
+      "com.android.settings";
+  }
+  view.append(renderPerfToolbar());
+  view.append(renderPerfConfig());
+  view.append(
+    el("div", { class: "perf-live" },
+      el(
+        "div",
+        { attrs: { id: "perf-session-info" } },
+        ...renderPerfSessionInfo(),
+      ),
+      el(
+        "div",
+        { class: "perf-metrics", attrs: { id: "perf-metrics" } },
+        ...renderPerfMetricCards(),
+      ),
+      el(
+        "div",
+        { class: "perf-charts", attrs: { id: "perf-charts" } },
+        ...renderPerfCharts(),
+      ),
+    ),
+  );
+  view.append(renderPerfLaunchPanel());
+  view.append(
+    el(
+      "div",
+      { attrs: { id: "perf-samples" } },
+      renderPerfSamplesSection(),
+    ),
+  );
+  return view;
+}
+
+/* ------------------------------------------------------------------ */
 /* Shared states                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -5359,6 +6660,7 @@ async function scanDevices(notify = false): Promise<void> {
       state.inspector.contentUrl = null;
       state.inspector.source = null;
       inspectorSnapshotRequest++;
+      resetPerfState();
       state.logcatText = "";
       state.logcatStatus = "idle";
       state.logcatError = null;
@@ -5425,6 +6727,7 @@ function selectSerial(serial: string): void {
   state.inspector.contentUrl = null;
   state.inspector.source = null;
   inspectorSnapshotRequest++;
+  resetPerfState();
   state.logcatText = "";
   state.logcatStatus = "idle";
   state.logcatError = null;

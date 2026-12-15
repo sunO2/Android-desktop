@@ -67,6 +67,7 @@ export type Route =
   | "apps"
   | "windows"
   | "inspector"
+  | "perf"
   | "tools"
   | "settings";
 
@@ -104,6 +105,75 @@ export type UiNode = {
 };
 
 export type UiSource = "views" | "accessibility";
+
+export type PerfSessionInfo = {
+  package: string;
+  activity: string;
+  uid: number;
+  uidLabel: string;
+  gfxReset: boolean;
+};
+
+export type PerfLaunchMetrics = {
+  package: string;
+  activity: string;
+  launchState: string;
+  status: string;
+  totalMs: number;
+  waitMs: number;
+  cold: boolean;
+};
+
+export type PerfGfxInfo = {
+  totalFrames: number;
+  jankyFrames: number;
+  jankyPercent: number;
+  p50Ms: number;
+  p90Ms: number;
+  p95Ms: number;
+  p99Ms: number;
+  missedVsync: number;
+  highInputLatency: number;
+  slowUiThread: number;
+  slowBitmapUploads: number;
+  slowDrawCommands: number;
+  frameDeadlineMissed: number;
+};
+
+export type PerfBatteryInfo = {
+  level: number;
+  scale: number;
+  temperatureC: number;
+  voltageMv: number;
+  status: string;
+  charging: boolean;
+  acPowered: boolean;
+  usbPowered: boolean;
+  wirelessPowered: boolean;
+};
+
+export type PerfPowerInfo = {
+  uidPowerMah: number;
+  foregroundMah: number;
+  backgroundMah: number;
+  foregroundServiceMah: number;
+  cachedMah: number;
+  cpuMah: number;
+  cpuForegroundMah: number;
+  wakeLockMah: number;
+  wifiMah: number;
+  sensorsMah: number;
+};
+
+export type PerfRawSample = {
+  gfx: PerfGfxInfo;
+  cpuPercent: number;
+  totalCpuPercent: number;
+  memoryPssKb: number;
+  memoryRssKb: number;
+  battery: PerfBatteryInfo;
+  power: PerfPowerInfo | null;
+};
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
