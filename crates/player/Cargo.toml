@@ -1,0 +1,34 @@
+[package]
+name = "player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# `opus-decoder` 0.1.x is edition 2024 and requires Rust 1.85+.
+rust-version = "1.85"
+
+[dependencies]
+scrcpy-engine = { path = "../scrcpy-engine" }
+anyhow.workspace = true
+clap.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+openh264 = "0.9"
+sdl2 = { version = "0.39", features = ["bundled", "static-link"] }
+png = "0.18.1"
+fontdue = "0.9.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# Pure-Rust Opus decoder (RFC 8251); no C/FFI, no build-time downloads.
+opus-decoder = "0.1.1"
+# Host clipboard for the clipboard bridge. Default features are disabled so the
+# Linux build only pulls in the pure-Rust X11 backend (x11rb); enable
+# `wayland-data-control` for Wayland support if the app ships under Wayland.
+arboard = { version = "3.6", default-features = false }
+audiopus = "0.2.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+audiopus = "0.2"
+# Force a static libopus build so installed players do not depend on the host
+# having libopus.so.0 with a compatible soname.
+audiopus_sys = { version = "0.1", features = ["static"] }

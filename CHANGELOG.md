@@ -1,0 +1,105 @@
+# Changelog
+
+All notable changes to Android Desktop. This project follows
+[Semantic Versioning](https://semver.org/); pre-1.0 releases may change behavior
+with a minor bump.
+
+## 0.1.0 — unreleased developer preview
+
+First end-to-end, no-Shizuku build: USB ADB → scrcpy 4.1 server → H.264 →
+native player, driven from a Tauri control panel.
+
+### Added
+
+- **Desktop canvas**: multiple Android apps in floating, staggered windows with
+  a shared wallpaper, top status bar, bottom dock, and a package launcher.
+- **Window management**: drag, 8-direction resize, maximize/restore,
+  double-click title bar, edge snapping, minimize/close, focus cycling, and
+  per-package layout persistence in `layout.json`.
+- **Single-window mode** for one app in its own native OS window.
+- **Opus audio** decoded with libopus (statically linked on Linux; pure-Rust
+  fallback elsewhere) and played through SDL2, with a jitter buffer and one
+  audio owner per desktop canvas.
+- **Two-way clipboard sync** over the scrcpy control socket, with one
+  message-atomic writer shared by input and clipboard.
+- **Tauri control panel**: device and package discovery, app selection,
+  desktop/window launch, live session list, focus/close, bilingual UI (English
+  and Chinese), and persisted display/streaming settings.
+- **Packaging**: Linux `.deb` and `.AppImage` bundles with the player sidecar
+  and scrcpy server jar embedded; helper script to stage the sidecar.
+- **Docs**: user guide, build guide, architecture, compatibility matrix,
+  privacy policy, security policy, troubleshooting, release checklist, and
+  third-party notices.
+
+### Security
+
+- scrcpy server jar SHA-256 pinned in `scrcpy-engine` and verified before
+  `adb push`, with a post-push device-side comparison; tampered jars are
+  rejected.
+- `adb` path from settings/IPC is allowlisted to `adb`/`adb.exe` and
+  re-validated in the player.
+- Strict CSP, no remote navigation, `window.open` denied, and an empty Tauri
+  capability set (the UI only invokes app-defined commands).
+- Local panic log with a backtrace for GUI launches; no telemetry and no
+  network access beyond ADB.
+
+- **Dynamic window resizing**: desktop-canvas windows and single-window mode
+  resize the Android virtual display (`TYPE_RESIZE_DISPLAY` on a flex display),
+  so apps reflow to the window size; the player handles mid-stream capture
+  session resets and recreates textures on resolution changes.
+- **App catalog metadata**: launchable apps now show icon, label, version name
+  and version code, read on-device by a bundled shell-uid helper dex
+  (`assets/android-desktop-helper.dex`), with a `pm list packages` fallback.
+- Stream settings (`max_fps`, `video_bit_rate`) are now actually passed to the
+  scrcpy server; they were previously accepted but ignored.
+- `ANDROID_DESKTOP_SCRCPY_LOG=verbose` enables verbose scrcpy server logs.
+
+- **Developer toolbox** page: live device information, wireless ADB connect and
+  Android 11+ pairing, package-filtered logcat with auto refresh/copy/clear,
+  package inspection, force-stop, clear-data (confirmed), APK pull/install and
+  host-side device screenshots.
+- `ANDROID_DESKTOP_SCRCPY_LOG=verbose` is documented for scrcpy diagnostics.
+
+- **Desktop launcher and dock refresh**: the App Library is now a macOS
+  Launchpad-style full-screen icon grid (paginated, page dots, two-line
+  labels, running dots, search pill, All/User/System filter pills), and the
+  dock shows real app icons and localized names loaded from the on-device
+  helper dex. New shortcuts: `Ctrl+Space` opens the launcher, `Tab` cycles
+  filters, arrows/PageUp/PageDown/Home/End navigate the grid; minimized apps
+  keep a dimmed dock indicator.
+
+- **UI 3D hierarchy inspector (Three.js WebGL + real Android View tree)**: new
+  **UI 3D** page parses the active window's actual Android `View` hierarchy
+  from `dumpsys activity top` (real View classes, nesting, visibility flags and
+  parent-relative bounds, clipped to the visible window) and merges
+  text/content-description/input flags from `uiautomator`; if the View dump is
+  unavailable it falls back to the accessibility tree. Every View layer is
+  textured with its **real rendered pixels** cropped from the native snapshot
+  (player loopback RPC for virtual-display apps, `adb screencap` fallback for
+  the physical screen): leaves are opaque, containers are ghosted, selected
+  containers show full content. The Three.js/WebGL viewport adds lit slabs with
+  topology edges, a floor grid and soft glow, a D0…Dn depth ruler, a
+  highlighted root-to-selection path line, `OrbitControls` rotate/right-drag
+  pan/zoom, smooth layer-spacing transitions, depth-aware smallest-layer
+  picking, white selection outline with depth/size label, parent+descendant
+  branch highlighting with unrelated layers faded, a clickable root-to-View
+  path breadcrumb in the details card, physical-screenshot aspect cropping
+  (navigation-bar area removed instead of stretching View textures), and a
+  native-content toggle. WebGL failure automatically falls back to the CSS-3D
+  renderer (badge **CSS 3D fallback**; WebGL shows **WebGL 3D**).
+
+### Fixed
+
+- Video frames are now uploaded as RGBA textures with the matching pitch.
+  Earlier builds interpreted RGBA data as RGB24, which produced colour noise on
+  real devices.
+- Devices without an audio HAL (redroid, many emulators) no longer close the
+  player: the session is retried once without audio and video/input continue.
+
+### Known limitations
+
+- Installers are unsigned; Windows/macOS signing and notarization are pending.
+- AAC/FLAC audio streams are not decoded yet; scrcpy's default Opus works.
+- File drag-and-drop and image clipboard sync are not implemented.
+- Focus on existing player windows uses `wmctrl`/`xdotool` on Linux.
+- The bundle identifier is still a placeholder and must change before release.

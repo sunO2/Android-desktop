@@ -1,0 +1,327 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-14",
+  "description": "Android Desktop device compatibility matrix. Only entries with status=verified contain results from an actual test run by this project. All other entries are untested and must not be presented as supported.",
+  "statusDefinitions": {
+    "verified": "Tested end-to-end by this project on the listed Android version; the verification block records the evidence.",
+    "untested": "No test has been run by this project. Capability values are unknown unless a vendor source is explicitly cited.",
+    "known-incompatible": "A documented platform/OEM limitation prevents the core workflow; not currently present in this file."
+  },
+  "verificationPolicy": "A device may be marked verified only when the test procedure in docs/COMPATIBILITY.md was completed on that exact model and Android build, and the evidence is linked. Do not infer results from another model, another Android version, a vendor desktop mode, or an emulator.",
+  "devices": [
+    {
+      "id": "google-pixel-4",
+      "oem": "Google",
+      "model": "Pixel 4",
+      "codename": "flame",
+      "androidVersions": ["13"],
+      "status": "verified",
+      "verification": {
+        "androidVersion": "13",
+        "host": "Ubuntu 22.04 with Xvfb",
+        "scope": [
+          "USB ADB authorization and device discovery",
+          "scrcpy 4.1 server, virtual display creation (id=7 observed)",
+          "H.264 config/keyframe/P-frame decode via OpenH264 (10 frames)",
+          "Native SDL2 video window and input injection",
+          "Desktop canvas with multiple app windows, dock, window resize and layout restore",
+          "Tauri control panel launching the native player and desktop canvas"
+        ],
+        "evidence": "README.md, section 'What works today' and the screenshots in docs/screenshots/",
+        "recordedIn": "README.md",
+        "testDate": null
+      },
+      "capabilities": {
+        "virtualDisplay": {
+          "support": "yes",
+          "source": "verified",
+          "notes": "Virtual display id=7; 1280x800 H.264 stream decoded successfully."
+        },
+        "freeform": {
+          "support": "yes",
+          "source": "verified",
+          "notes": "am start --windowingMode 5 accepted on Android 13. wm set-display-windowing-mode is unavailable on Android 13; the engine logs a warning and continues by design."
+        },
+        "vendorDesktopMode": {
+          "name": "none",
+          "support": "not-applicable",
+          "source": "vendor-docs",
+          "notes": "Pixel does not ship a DeX-style desktop mode; Android Desktop uses its own virtual displays."
+        },
+        "secureContent": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "DRM/FLAG_SECURE behavior was not part of the recorded verification."
+        },
+        "ime": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Physical key injection works; soft-keyboard/composition behavior was not formally verified."
+        },
+        "wirelessAdb": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "The recorded verification used USB ADB."
+        },
+        "audio": {
+          "support": "not-applicable",
+          "source": "project-status",
+          "notes": "Audio is disabled in current player sessions; do not assume playback."
+        }
+      },
+      "inputNotes": "Mouse, keyboard, and scroll injection are implemented and were exercised through the native player; no formal latency benchmark is recorded.",
+      "knownIssues": [
+        "Android 13 lacks wm set-display-windowing-mode; expect a warning in the log."
+      ]
+    },
+    {
+      "id": "google-pixel-6",
+      "oem": "Google",
+      "model": "Pixel 6",
+      "codename": "oriole",
+      "androidVersions": ["12", "13", "14"],
+      "status": "untested",
+      "verification": null,
+      "capabilities": {
+        "virtualDisplay": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Expected to follow the Pixel 4 path on Android 13/14, but no test has been run."
+        },
+        "freeform": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested. Android 14+ may require wm set-display-windowing-mode."
+        },
+        "vendorDesktopMode": {
+          "name": "none",
+          "support": "not-applicable",
+          "source": "vendor-docs",
+          "notes": "Pixel does not ship a DeX-style desktop mode."
+        },
+        "secureContent": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "ime": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "wirelessAdb": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Android 11+ pairing should work through adb; not tested by this project."
+        },
+        "audio": {
+          "support": "not-applicable",
+          "source": "project-status",
+          "notes": "Audio is disabled in current player sessions; do not assume playback."
+        }
+      },
+      "inputNotes": "Not tested.",
+      "knownIssues": []
+    },
+    {
+      "id": "samsung-galaxy-s23",
+      "oem": "Samsung",
+      "model": "Galaxy S23",
+      "codename": "dm1q",
+      "androidVersions": ["13", "14"],
+      "status": "untested",
+      "verification": null,
+      "capabilities": {
+        "virtualDisplay": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested. One UI may restrict app-created displays; verify before claiming support."
+        },
+        "freeform": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested. One UI multi-window policy differs from AOSP."
+        },
+        "vendorDesktopMode": {
+          "name": "DeX",
+          "support": "yes",
+          "source": "vendor-docs",
+          "notes": "Samsung documents DeX as its official desktop mode. Android Desktop does not use DeX and DeX availability does not imply compatibility with this project."
+        },
+        "secureContent": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "ime": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "wirelessAdb": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested by this project."
+        },
+        "audio": {
+          "support": "not-applicable",
+          "source": "project-status",
+          "notes": "Audio is disabled in current player sessions; do not assume playback."
+        }
+      },
+      "inputNotes": "Not tested.",
+      "knownIssues": [
+        "Vendor desktop mode (DeX) is separate from Android Desktop; do not treat DeX support as verification."
+      ]
+    },
+    {
+      "id": "xiaomi-13",
+      "oem": "Xiaomi",
+      "model": "Xiaomi 13",
+      "codename": "fuxi",
+      "androidVersions": ["13", "14"],
+      "status": "untested",
+      "verification": null,
+      "capabilities": {
+        "virtualDisplay": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested. HyperOS/MIUI background and display policies may affect the server."
+        },
+        "freeform": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "vendorDesktopMode": {
+          "name": "none",
+          "support": "not-applicable",
+          "source": "untested",
+          "notes": "No vendor desktop mode is assumed."
+        },
+        "secureContent": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "ime": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "wirelessAdb": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested by this project."
+        },
+        "audio": {
+          "support": "not-applicable",
+          "source": "project-status",
+          "notes": "Audio is disabled in current player sessions; do not assume playback."
+        }
+      },
+      "inputNotes": "Not tested.",
+      "knownIssues": []
+    },
+    {
+      "id": "oneplus-11",
+      "oem": "OnePlus",
+      "model": "OnePlus 11",
+      "codename": "salami",
+      "androidVersions": ["13", "14"],
+      "status": "untested",
+      "verification": null,
+      "capabilities": {
+        "virtualDisplay": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested. OxygenOS may restrict freeform/display creation."
+        },
+        "freeform": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "vendorDesktopMode": {
+          "name": "none",
+          "support": "not-applicable",
+          "source": "untested",
+          "notes": "No vendor desktop mode is assumed."
+        },
+        "secureContent": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "ime": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "wirelessAdb": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested by this project."
+        },
+        "audio": {
+          "support": "not-applicable",
+          "source": "project-status",
+          "notes": "Audio is disabled in current player sessions; do not assume playback."
+        }
+      },
+      "inputNotes": "Not tested.",
+      "knownIssues": []
+    },
+    {
+      "id": "motorola-edge-40",
+      "oem": "Motorola",
+      "model": "Edge 40",
+      "codename": "lynkco",
+      "androidVersions": ["13", "14"],
+      "status": "untested",
+      "verification": null,
+      "capabilities": {
+        "virtualDisplay": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested. Motorola's Ready For desktop mode is separate from this project."
+        },
+        "freeform": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "vendorDesktopMode": {
+          "name": "Ready For",
+          "support": "yes",
+          "source": "vendor-docs",
+          "notes": "Motorola documents Ready For on supported models. It is not used by Android Desktop and does not imply compatibility."
+        },
+        "secureContent": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "ime": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested."
+        },
+        "wirelessAdb": {
+          "support": "unknown",
+          "source": "untested",
+          "notes": "Not tested by this project."
+        },
+        "audio": {
+          "support": "not-applicable",
+          "source": "project-status",
+          "notes": "Audio is disabled in current player sessions; do not assume playback."
+        }
+      },
+      "inputNotes": "Not tested.",
+      "knownIssues": [
+        "Vendor desktop mode (Ready For) is separate from Android Desktop; do not treat it as verification."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://android-desktop.invalid/schemas/devices.schema.json",
+  "title": "Android Desktop device compatibility matrix",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "updated",
+    "description",
+    "statusDefinitions",
+    "verificationPolicy",
+    "devices"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "updated": {
+      "type": "string",
+      "format": "date"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "statusDefinitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verified", "untested", "known-incompatible"],
+      "properties": {
+        "verified": { "type": "string", "minLength": 1 },
+        "untested": { "type": "string", "minLength": 1 },
+        "known-incompatible": { "type": "string", "minLength": 1 }
+      }
+    },
+    "verificationPolicy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "devices": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/device" }
+    }
+  },
+  "$defs": {
+    "support": {
+      "enum": ["yes", "no", "partial", "unknown", "not-applicable"]
+    },
+    "source": {
+      "enum": ["verified", "vendor-docs", "untested", "project-status"]
+    },
+    "capability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["support", "source", "notes"],
+      "properties": {
+        "support": { "$ref": "#/$defs/support" },
+        "source": { "$ref": "#/$defs/source" },
+        "notes": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "support": { "const": "yes" } }
+          },
+          "then": {
+            "properties": { "source": { "const": "verified" } }
+          }
+        }
+      ]
+    },
+    "vendorDesktopMode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "support", "source", "notes"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "support": { "$ref": "#/$defs/support" },
+        "source": { "$ref": "#/$defs/source" },
+        "notes": { "type": "string" }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "androidVersion",
+        "host",
+        "scope",
+        "evidence",
+        "recordedIn",
+        "testDate"
+      ],
+      "properties": {
+        "androidVersion": { "type": "string", "minLength": 1 },
+        "host": { "type": "string", "minLength": 1 },
+        "scope": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "evidence": { "type": "string", "minLength": 1 },
+        "recordedIn": { "type": "string", "minLength": 1 },
+        "testDate": {
+          "type": ["string", "null"],
+          "format": "date"
+        }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "oem",
+        "model",
+        "codename",
+        "androidVersions",
+        "status",
+        "verification",
+        "capabilities",
+        "inputNotes",
+        "knownIssues"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "oem": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "codename": {
+          "type": ["string", "null"]
+        },
+        "androidVersions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "status": {
+          "enum": ["verified", "untested", "known-incompatible"]
+        },
+        "verification": {
+          "oneOf": [
+            { "$ref": "#/$defs/verification" },
+            { "type": "null" }
+          ]
+        },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "virtualDisplay",
+            "freeform",
+            "vendorDesktopMode",
+            "secureContent",
+            "ime",
+            "wirelessAdb",
+            "audio"
+          ],
+          "properties": {
+            "virtualDisplay": { "$ref": "#/$defs/capability" },
+            "freeform": { "$ref": "#/$defs/capability" },
+            "vendorDesktopMode": { "$ref": "#/$defs/vendorDesktopMode" },
+            "secureContent": { "$ref": "#/$defs/capability" },
+            "ime": { "$ref": "#/$defs/capability" },
+            "wirelessAdb": { "$ref": "#/$defs/capability" },
+            "audio": { "$ref": "#/$defs/capability" }
+          }
+        },
+        "inputNotes": { "type": "string" },
+        "knownIssues": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "verified" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "verification": { "$ref": "#/$defs/verification" }
+            }
+          },
+          "else": {
+            "properties": {
+              "verification": { "type": "null" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Android Desktop",
+  "version": "0.1.0",
+  "identifier": "com.example.androiddesktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "externalBin": ["binaries/player"],
+    "resources": [
+      "resources/scrcpy-server-v4.1.jar",
+      "resources/android-desktop-helper.dex"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Utility",
+    "shortDescription": "Run Android apps as native desktop windows over USB ADB.",
+    "longDescription": "Android Desktop extends your Android device to a Windows, macOS, or Linux host over USB ADB. Each Android app opens in its own native window, with a shared desktop canvas and dock, without Shizuku or root.",
+    "publisher": "Android Desktop",
+    "copyright": "Copyright © 2026 Android Desktop",
+    "license": "MIT OR Apache-2.0"
+  }
+}

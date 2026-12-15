@@ -1,0 +1,8 @@
+/target
+**/target
+**/*.rs.bk
+**/node_modules
+**/dist
+app/src-tauri/gen
+app/src-tauri/binaries
+.DS_Store

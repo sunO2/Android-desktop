@@ -1,0 +1,31 @@
+[package]
+name = "android-desktop"
+version = "0.1.0"
+description = "Android apps as native desktop windows, without Shizuku"
+authors = ["Android Desktop Team"]
+license = "MIT OR Apache-2.0"
+edition = "2024"
+
+# Keep the Tauri app out of the root workspace: it needs OS webview packages
+# (webkit2gtk on Linux) that the engine/probe do not.
+[workspace]
+
+[lib]
+name = "android_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+scrcpy-engine = { path = "../../crates/scrcpy-engine" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

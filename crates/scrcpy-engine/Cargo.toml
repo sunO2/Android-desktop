@@ -1,0 +1,11 @@
+[package]
+name = "scrcpy-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sha2 = "0.10"
+thiserror.workspace = true
+tracing.workspace = true
