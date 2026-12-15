@@ -106,6 +106,12 @@ native player, driven from a Tauri control panel.
 
 ### Fixed
 
+- macOS/Windows builds no longer pull the Linux-only `audiopus` FFI dependency;
+  those platforms use the pure-Rust Opus fallback, so a Mac build does not need
+  autotools or a system libopus.
+- macOS Finder launches now discover `adb` under `ANDROID_SDK_ROOT`,
+  `ANDROID_HOME`, `~/Library/Android/sdk/platform-tools`, `/opt/homebrew/bin`
+  and `/usr/local/bin` when the shell PATH is not inherited.
 - Video frames are now uploaded as RGBA textures with the matching pitch.
   Earlier builds interpreted RGBA data as RGB24, which produced colour noise on
   real devices.

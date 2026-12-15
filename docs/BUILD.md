@@ -46,7 +46,7 @@ Useful runtime environment variables while developing:
 
 | Variable | Effect |
 |---|---|
-| `ANDROID_DESKTOP_ROUTE=tools` | Open a specific Tauri route on launch (overview/apps/windows/tools/settings) |
+| `ANDROID_DESKTOP_ROUTE=tools` | Open a specific Tauri route on launch (overview/apps/windows/inspector/perf/tools/settings) |
 | `ANDROID_DESKTOP_SCRCPY_LOG=verbose` | Ask the scrcpy server for verbose logs |
 | `ANDROID_DESKTOP_PLAYER=/path/to/player` | Override the player sidecar path |
 | `ANDROID_DESKTOP_SCREENSHOT=/path.png` | Capture the desktop canvas after a few seconds (CI/docs) |
@@ -91,7 +91,9 @@ Notes:
   statically, so installed players need no `libopus.so` at runtime.
 - On Windows and macOS the player currently falls back to the pure-Rust Opus
   decoder; audio works but uses noticeably more CPU. Shipping prebuilt libopus
-  for those platforms is tracked in the release checklist.
+  for those platforms is tracked in the release checklist. `audiopus` is a
+  Linux-only dependency, so macOS does not need autotools or a system libopus
+  to compile.
 - `wmctrl` or `xdotool` is optional; it powers the Tauri **Focus** button on
   Linux.
 - Wayland sessions need XWayland. SDL may still prefer X11; force it with
@@ -189,7 +191,10 @@ Windows-specific checks:
 ## 4. macOS
 
 Requirements: macOS 12+, Xcode Command Line Tools, Rust, Node 20+, CMake, NASM,
-and `adb`.
+and `adb` (Android Platform Tools). The Tauri app searches `ANDROID_SDK_ROOT`,
+`ANDROID_HOME`, `~/Library/Android/sdk/platform-tools`, `/opt/homebrew/bin` and
+`/usr/local/bin` when launched from Finder, but a custom location should be
+exported through one of those variables or launched from a terminal.
 
 ```bash
 xcode-select --install
@@ -227,9 +232,12 @@ macOS checks:
   (section 8).
 - The app needs no special USB entitlement; it talks to the `adb` process, not
   directly to USB.
-- If `adb` is not found when launched from Finder, install it in a standard
-  location or set its path in the app configuration when that setting lands.
-  For now, launch from a terminal or use an absolute path.
+- The app searches common Android SDK/platform-tools locations when launched
+  from Finder, so a standard `brew install --cask android-platform-tools` or
+  SDK install works. For a custom location, export `ANDROID_SDK_ROOT` /
+  `ANDROID_HOME`, or launch from a terminal where `adb` is on `PATH`.
+- The macOS CI job builds the Rust workspace, frontend and a no-bundle Tauri
+  app; signed/notarized DMG verification is still a release-only step.
 
 ---
 

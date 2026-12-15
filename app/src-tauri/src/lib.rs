@@ -262,13 +262,76 @@ fn set_settings(app: tauri::AppHandle, mut settings: settings::Settings) -> Resu
 /// The WebView may only pick `adb` / `adb.exe` (from `PATH`) or an absolute
 /// path to a file with one of those names; anything else is rejected before it
 /// can be spawned.
+fn adb_candidates() -> Vec<PathBuf> {
+    let name = if cfg!(windows) { "adb.exe" } else { "adb" };
+    let mut candidates = Vec::new();
+
+    for variable in ["ANDROID_SDK_ROOT", "ANDROID_HOME"] {
+        if let Some(root) = std::env::var_os(variable) {
+            candidates.push(
+                PathBuf::from(root)
+                    .join("platform-tools")
+                    .join(name),
+            );
+        }
+    }
+
+    if cfg!(target_os = "macos") {
+        if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(
+                PathBuf::from(home)
+                    .join("Library/Android/sdk/platform-tools")
+                    .join(name),
+            );
+        }
+        candidates.push(PathBuf::from("/opt/homebrew/bin").join(name));
+        candidates.push(PathBuf::from("/usr/local/bin").join(name));
+    } else if cfg!(windows) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(local)
+                    .join("Android/Sdk/platform-tools")
+                    .join(name),
+            );
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            candidates.push(
+                PathBuf::from(home)
+                    .join("AppData/Local/Android/Sdk/platform-tools")
+                    .join(name),
+            );
+        }
+    } else if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(
+            PathBuf::from(home)
+                .join("Android/Sdk/platform-tools")
+                .join(name),
+        );
+    }
+
+    candidates
+}
+
 fn resolve_adb(adb_path: Option<String>) -> Result<Adb, String> {
-    let candidate = adb_path
+    if let Some(candidate) = adb_path
         .as_deref()
         .map(str::trim)
         .filter(|path| !path.is_empty())
-        .unwrap_or("adb");
-    Adb::validated(candidate).map_err(|error| error.to_string())
+    {
+        return Adb::validated(candidate).map_err(|error| error.to_string());
+    }
+
+    // GUI apps on macOS (and Windows) often do not inherit the shell PATH.
+    // Prefer a real adb under the Android SDK or common package-manager paths,
+    // then fall back to resolving `adb` through PATH.
+    for candidate in adb_candidates() {
+        if candidate.is_file()
+            && let Ok(adb) = Adb::validated(candidate)
+        {
+            return Ok(adb);
+        }
+    }
+    Adb::validated("adb").map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1469,7 +1532,10 @@ mod tests {
     #[test]
     fn resolve_adb_defaults_to_path_adb() {
         let adb = resolve_adb(None).unwrap();
-        assert_eq!(adb.binary(), std::path::Path::new("adb"));
+        assert_eq!(
+            adb.binary().file_name().and_then(|name| name.to_str()),
+            Some(if cfg!(windows) { "adb.exe" } else { "adb" })
+        );
     }
 
     #[test]

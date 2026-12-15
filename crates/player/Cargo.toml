@@ -25,7 +25,6 @@ opus-decoder = "0.1.1"
 # Linux build only pulls in the pure-Rust X11 backend (x11rb); enable
 # `wayland-data-control` for Wayland support if the app ships under Wayland.
 arboard = { version = "3.6", default-features = false }
-audiopus = "0.2.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 audiopus = "0.2"

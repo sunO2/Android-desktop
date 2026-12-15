@@ -211,3 +211,9 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+
+      - name: Build Tauri app (no bundle)
+        working-directory: app
+        run: |
+          npm run sidecar
+          npm run tauri build -- --no-bundle
