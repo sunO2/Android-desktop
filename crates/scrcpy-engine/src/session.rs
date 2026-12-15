@@ -146,7 +146,10 @@ impl ScrcpySession {
         let deadline = Instant::now() + cfg.connect_timeout;
 
         let mut video = accept_stream(&listener, deadline, "scrcpy video socket")?;
-        video.set_read_timeout(Some(cfg.read_timeout))?;
+        // Use the shorter connect timeout for the metadata/codec handshake;
+        // the steady-state read timeout is restored below after the session
+        // is fully established.
+        video.set_read_timeout(Some(cfg.connect_timeout))?;
 
         let mut audio = None;
         if cfg.audio {
@@ -178,6 +181,7 @@ impl ScrcpySession {
 
         let codec = protocol::read_codec(&mut video)?;
         let video_session = protocol::read_session(&mut video)?;
+        video.set_read_timeout(Some(cfg.read_timeout))?;
 
         let display_id = if cfg.new_display {
             rx.recv_timeout(Duration::from_secs(5)).ok()
@@ -352,7 +356,14 @@ fn accept_stream(
 ) -> Result<TcpStream> {
     loop {
         match listener.accept() {
-            Ok((stream, _)) => return Ok(stream),
+            Ok((stream, _)) => {
+                // On some platforms an accepted socket inherits the listener's
+                // non-blocking flag. Reads after accept must block (subject to
+                // the explicit socket read timeout) instead of returning
+                // EAGAIN/WouldBlock immediately.
+                stream.set_nonblocking(false)?;
+                return Ok(stream);
+            }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
                     return Err(Error::Timeout(what));

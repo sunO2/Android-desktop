@@ -114,6 +114,12 @@ native player, driven from a Tauri control panel.
 - macOS/Windows builds no longer pull the Linux-only `audiopus` FFI dependency;
   those platforms use the pure-Rust Opus fallback, so a Mac build does not need
   autotools or a system libopus.
+- Accepted ADB-forwarded sockets are now explicitly switched to blocking mode
+  before setting their read timeout. On macOS an accepted socket could inherit
+  the listener's non-blocking flag, causing the first read to fail immediately
+  with `Resource temporarily unavailable` / `EAGAIN` (os error 35). Session
+  metadata/codec reads also use the shorter connect timeout, then restore the
+  long streaming timeout.
 - Player startup now uses a short **5 s audio handshake timeout** before the
   first window is created. If the device/host audio path never delivers the
   codec header, the session falls back to video-only instead of blocking for

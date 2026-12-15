@@ -475,6 +475,12 @@ starting the session with audio failed: ...
 retrying without audio
 ```
 
+If the log instead contains `Resource temporarily unavailable` (os error 35),
+the accepted ADB-forwarded socket was non-blocking and the first read hit
+`EAGAIN`. This is fixed by explicitly switching accepted sockets to blocking
+mode before applying the read timeout; use a build newer than `1a5f0f9` (the
+fix is in the next commit). Older builds can work around it with `--no-audio`.
+
 To isolate the problem manually, launch the player with `--no-audio`:
 
 ```bash
