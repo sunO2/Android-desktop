@@ -459,6 +459,34 @@ and note the host audio backend (PipeWire/PulseAudio/CoreAudio/WASAPI).
 
 ---
 
+## 9.1 Player window does not appear on macOS / audio handshake timeout
+
+The player reads the audio codec header from the scrcpy audio socket before it
+creates the window. If the server accepts the audio socket but never delivers
+that header, the old 300 s socket timeout made the window appear to hang.
+
+The player now waits at most **5 s** for the audio handshake; on failure it
+stops the audio-enabled session and retries automatically with `audio=false`.
+Expected logs include:
+
+```text
+audio disabled after 5s handshake timeout: ...
+starting the session with audio failed: ...
+retrying without audio
+```
+
+To isolate the problem manually, launch the player with `--no-audio`:
+
+```bash
+cd android-desktop
+cargo run -p player -- --serial <serial> --package <package> --no-audio
+```
+
+If the video window appears with `--no-audio`, the device or host audio path is
+the cause; check `dumpsys media.audio_flinger`, the macOS output device, and
+the player log. If it still fails, the problem is not audio (inspect the
+video/ADB handshake).
+
 ## 10. Performance and latency
 
 Baseline targets from the roadmap: 1080p30 stutter-free, USB input under 80 ms,

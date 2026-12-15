@@ -114,6 +114,12 @@ native player, driven from a Tauri control panel.
 - macOS/Windows builds no longer pull the Linux-only `audiopus` FFI dependency;
   those platforms use the pure-Rust Opus fallback, so a Mac build does not need
   autotools or a system libopus.
+- Player startup now uses a short **5 s audio handshake timeout** before the
+  first window is created. If the device/host audio path never delivers the
+  codec header, the session falls back to video-only instead of blocking for
+  the 300 s video read timeout. This is separate from the Android 17 UID fix
+  and primarily removes the macOS/desktop "window never appears while waiting
+  for audio" failure.
 - Performance UID resolution now accepts the Android 17 `appId=` package
   dump field (preferring it over a separate `userId=`), and first uses the
   current user's exact `cmd package list packages -U` entry. This fixes

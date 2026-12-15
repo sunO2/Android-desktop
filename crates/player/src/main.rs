@@ -34,6 +34,11 @@ use sdl2::pixels::{Color, PixelFormatEnum};
 use sdl2::rect::Rect;
 use tracing::info;
 
+/// The audio socket must deliver its codec header before the window is shown.
+/// Keep this short so a broken host/device audio capture path falls back to a
+/// video-only session instead of blocking the launch for the video timeout.
+const AUDIO_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// A minimal native video window for the Android virtual display.
 #[derive(Debug, Parser)]
 #[command(name = "player", about = "Android virtual display in a native window")]
@@ -537,25 +542,35 @@ fn run_window(
     let mut audio_unavailable = false;
     let _audio = if audio_enabled {
         match session.audio.take() {
-            Some(stream) => match audio_subsystem.as_ref() {
-                Some(subsystem) => match AudioPlayer::start_tcp_with_subsystem(
-                    stream,
-                    subsystem,
-                    AudioPlayerConfig::default(),
-                ) {
-                    Ok(player) => Some(player),
-                    Err(error) => {
-                        eprintln!("audio disabled: {error}");
+            Some(stream) => {
+                // The server may accept the audio socket but never send its
+                // codec header (host audio backend/SDL failure or capture
+                // failure on the device). Do not wait for the 300 s video read
+                // timeout before showing the window.
+                let _ = stream.set_read_timeout(Some(AUDIO_HANDSHAKE_TIMEOUT));
+                match audio_subsystem.as_ref() {
+                    Some(subsystem) => match AudioPlayer::start_tcp_with_subsystem(
+                        stream,
+                        subsystem,
+                        AudioPlayerConfig::default(),
+                    ) {
+                        Ok(player) => Some(player),
+                        Err(error) => {
+                            eprintln!(
+                                "audio disabled after {}s handshake timeout: {error}",
+                                AUDIO_HANDSHAKE_TIMEOUT.as_secs()
+                            );
+                            audio_unavailable = true;
+                            None
+                        }
+                    },
+                    None => {
+                        eprintln!("audio disabled: no SDL audio device");
                         audio_unavailable = true;
                         None
                     }
-                },
-                None => {
-                    eprintln!("audio disabled: no SDL audio device");
-                    audio_unavailable = true;
-                    None
                 }
-            },
+            }
             None => {
                 eprintln!("audio disabled: the device did not open an audio stream");
                 audio_unavailable = true;

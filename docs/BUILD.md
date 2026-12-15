@@ -94,6 +94,9 @@ Notes:
   for those platforms is tracked in the release checklist. `audiopus` is a
   Linux-only dependency, so macOS does not need autotools or a system libopus
   to compile.
+- If the player window does not appear on macOS, the audio handshake now times
+  out after 5 seconds and the player retries video-only. See
+  `docs/TROUBLESHOOTING.md` section 9.1.
 - `wmctrl` or `xdotool` is optional; it powers the Tauri **Focus** button on
   Linux.
 - Wayland sessions need XWayland. SDL may still prefer X11; force it with
