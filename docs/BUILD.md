@@ -210,6 +210,14 @@ Build:
 
 ```bash
 cd android-desktop
+# Keep SDL2/CMake and Rust on the same macOS deployment target. The sidecar
+# script also defaults this to 12.0 if it is unset.
+export MACOSX_DEPLOYMENT_TARGET=12.0
+
+# Important after changing the deployment target or pulling this fix:
+# remove cached SDL2 objects built for the old target.
+cargo clean -p sdl2-sys
+
 cargo build --release --locked -p probe -p player
 
 cd app
@@ -217,6 +225,13 @@ npm ci
 npm run build
 npm run tauri:build
 ```
+
+If the linker reports an object file was built for a newer macOS version than
+the one being linked (for example `13.6` vs `10.12`), clean the cached SDL2
+build (`cargo clean -p sdl2-sys`, or a full `cargo clean`) and rebuild with one
+consistent `MACOSX_DEPLOYMENT_TARGET` value. `tauri.conf.json` sets the bundled
+macOS minimum system version to `12.0`; override both the environment and
+`bundle.macOS.minimumSystemVersion` if you need a different minimum.
 
 For Apple Silicon, build on Apple Silicon; for Intel, build on Intel. A
 universal binary requires both Rust targets and careful lipo/`cargo tauri`

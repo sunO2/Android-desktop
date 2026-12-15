@@ -111,6 +111,11 @@ native player, driven from a Tauri control panel.
 
 ### Fixed
 
+- macOS builds now pin the sidecar deployment target (`MACOSX_DEPLOYMENT_TARGET`,
+  default `12.0` in `scripts/build-sidecar.sh`) and set
+  `bundle.macOS.minimumSystemVersion` to `12.0`, preventing CMake-built SDL2
+  objects from targeting the host version (for example 13.6) while Rust links
+  for an older target (for example 10.12).
 - Player rendering now maps renderer output through SDL's logical window size
   when the drawable is larger than the window (Retina/high-DPI macOS). Both
   single-window video and the desktop canvas use window point coordinates for

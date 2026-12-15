@@ -32,6 +32,9 @@
       "icons/icon.ico"
     ],
     "category": "Utility",
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    },
     "shortDescription": "Run Android apps as native desktop windows over USB ADB.",
     "longDescription": "Android Desktop extends your Android device to a Windows, macOS, or Linux host over USB ADB. Each Android app opens in its own native window, with a shared desktop canvas and dock, without Shizuku or root.",
     "publisher": "Android Desktop",

@@ -45,6 +45,16 @@ fi
 EXEEXT=""
 case "$TARGET_TRIPLE" in
     *windows*) EXEEXT=".exe" ;;
+    *darwin*)
+        # SDL2 is built from source through CMake. CMake otherwise defaults to
+        # the host macOS version for its object files, while Rust links for its
+        # own (often older) deployment target, producing:
+        #   "object file was built for newer 'macOS' version ... than being linked ..."
+        # Keep the sidecar and the bundler on one target. Override by exporting
+        # MACOSX_DEPLOYMENT_TARGET before invoking this script.
+        export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
+        echo "==> macOS deployment target: $MACOSX_DEPLOYMENT_TARGET"
+        ;;
 esac
 
 BUILD_ARGS=(build --release -p player)
