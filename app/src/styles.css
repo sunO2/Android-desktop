@@ -3299,6 +3299,13 @@ input:disabled {
   vector-effect: non-scaling-stroke;
 }
 
+.perf-chart-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: 9.5px;
+  line-height: 1.35;
+}
+
 .perf-chart-empty {
   display: flex;
   align-items: center;

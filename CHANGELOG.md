@@ -68,9 +68,12 @@ native player, driven from a Tauri control panel.
   FPS** by resolving the app's SurfaceFlinger buffer layer and parsing its
   latency ring buffer (shown alongside render FPS and refresh rate), selectable
   1/3/5-run launch benchmarks with median/min/max, and **Copy CSV** export of
-  all samples plus launch history. gfxinfo is reset when monitoring starts;
-  power is read every fifth sample; all package names/surface layer names are
-  validated in the Rust engine. See `docs/PERFORMANCE_TESTING.md`.
+  all samples plus launch history. Empty sampling windows are plotted as
+  **gaps + idle** rather than 0 FPS, so static screens do not fabricate frame
+  drops; cumulative gfxinfo percentiles remain visible. gfxinfo is reset when
+  monitoring starts; power is read every fifth sample; all package names/surface
+  layer names are validated in the Rust engine. See
+  `docs/PERFORMANCE_TESTING.md`.
 - `ANDROID_DESKTOP_SCRCPY_LOG=verbose` is documented for scrcpy diagnostics.
 
 - **Desktop launcher and dock refresh**: the App Library is now a macOS

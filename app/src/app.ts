@@ -126,14 +126,14 @@ type PerfSampleRow = {
   elapsedSec: number;
   timestamp: number;
   windowSec: number;
-  fps: number;
+  fps: number | null;
   displayFps: number | null;
   refreshHz: number | null;
   presentFrames: number | null;
   presentLayer: string | null;
   presentLatestNs: number | null;
   framesDelta: number;
-  jankWindowPercent: number;
+  jankWindowPercent: number | null;
   jankyDelta: number;
   gfxJankPercent: number;
   totalFrames: number;
@@ -5558,16 +5558,20 @@ function processPerfSample(raw: PerfRawSample, includePower: boolean): void {
       jankyDelta = Math.max(0, deltaJanky);
     }
   }
-  const fps = windowSec > 0 ? framesDelta / windowSec : 0;
+  // Zero new frames means "no new frames in this window", not a 0-fps result.
+  // Plot a gap/inactive sample instead of a false performance drop.
+  const fps =
+    windowSec > 0 && framesDelta > 0 ? framesDelta / windowSec : null;
   const jankWindowPercent =
-    framesDelta > 0 ? (jankyDelta / framesDelta) * 100 : 0;
+    framesDelta > 0 ? (jankyDelta / framesDelta) * 100 : null;
   const present = raw.present ?? null;
   const presentAdvanced =
     present !== null &&
     (previous?.presentLatestNs === null ||
       previous?.presentLatestNs === undefined ||
       present.latestPresentNs !== previous.presentLatestNs);
-  const displayFps = present ? (presentAdvanced ? present.fps : 0) : null;
+  const displayFps =
+    present && presentAdvanced && present.frames >= 2 ? present.fps : null;
   if (perf.session && !perf.session.surfaceLayer && present?.layer) {
     perf.session = { ...perf.session, surfaceLayer: present.layer };
   }
@@ -5874,28 +5878,39 @@ function renderPerfMetricCards(): HTMLElement[] {
   const perf = state.perf;
   const latest = perf.samples[perf.samples.length - 1] ?? null;
   const battery = latest?.battery ?? null;
+  const fpsValue = latest
+    ? (latest.displayFps ?? latest.fps)
+    : null;
   const fpsSub = latest
-    ? latest.displayFps !== null
-      ? tr("perf.metric.fpsSubPresent", {
-          present: latest.displayFps.toFixed(1),
-          render: latest.fps.toFixed(1),
-          refresh: latest.refreshHz ? latest.refreshHz.toFixed(0) : "—",
-        })
-      : tr("perf.metric.fpsSub", {
-          frames: latest.framesDelta,
-          seconds: latest.windowSec.toFixed(1),
-          p50: latest.p50Ms,
-          p90: latest.p90Ms,
-          p99: latest.p99Ms,
-        })
+    ? fpsValue === null
+      ? tr("perf.metric.noFrames")
+      : latest.displayFps !== null
+        ? tr("perf.metric.fpsSubPresent", {
+            present: latest.displayFps.toFixed(1),
+            render: latest.fps === null ? "—" : latest.fps.toFixed(1),
+            refresh: latest.refreshHz ? latest.refreshHz.toFixed(0) : "—",
+          })
+        : tr("perf.metric.fpsSub", {
+            frames: latest.framesDelta,
+            seconds: latest.windowSec.toFixed(1),
+            p50: latest.p50Ms,
+            p90: latest.p90Ms,
+            p99: latest.p99Ms,
+          })
     : tr("perf.chart.empty");
   const jankSub = latest
-    ? tr("perf.metric.jankSub", {
-        janky: latest.jankyFrames,
-        total: latest.totalFrames,
-        percent: latest.gfxJankPercent.toFixed(2),
-        vsync: latest.missedVsync,
-      })
+    ? latest.jankWindowPercent === null
+      ? tr("perf.metric.jankSubIdle", {
+          janky: latest.jankyFrames,
+          total: latest.totalFrames,
+          percent: latest.gfxJankPercent.toFixed(2),
+        })
+      : tr("perf.metric.jankSub", {
+          janky: latest.jankyFrames,
+          total: latest.totalFrames,
+          percent: latest.gfxJankPercent.toFixed(2),
+          vsync: latest.missedVsync,
+        })
     : tr("perf.chart.empty");
   const cpuSub = latest
     ? tr("perf.metric.cpuSub", {
@@ -5935,15 +5950,15 @@ function renderPerfMetricCards(): HTMLElement[] {
     perfMetricCard(
       "fps",
       tr("perf.metric.fps"),
-      latest
-        ? (latest.displayFps ?? latest.fps).toFixed(1)
-        : "—",
+      fpsValue === null ? "—" : fpsValue.toFixed(1),
       fpsSub,
     ),
     perfMetricCard(
       "jank",
       tr("perf.metric.jank"),
-      latest ? `${latest.jankWindowPercent.toFixed(1)}%` : "—",
+      latest && latest.jankWindowPercent !== null
+        ? `${latest.jankWindowPercent.toFixed(1)}%`
+        : "—",
       jankSub,
     ),
     perfMetricCard(
@@ -5985,6 +6000,7 @@ function perfLineChart(
   fixedMax: number | null,
   emptyText: string,
   formatTick: (value: number) => string = (value) => value.toFixed(0),
+  note: string | null = null,
 ): HTMLElement {
   const card = el("section", { class: "panel perf-chart" });
   const head = el(
@@ -6060,42 +6076,57 @@ function perfLineChart(
   }
   const count = windowSamples.length;
   for (const item of series) {
-    const points: string[] = [];
+    const segments: string[][] = [];
+    let current: string[] = [];
     windowSamples.forEach((sample, index) => {
       const value = item.value(sample);
       if (value === null || !Number.isFinite(value)) {
+        if (current.length > 0) {
+          segments.push(current);
+          current = [];
+        }
         return;
       }
       const x =
         left + (count <= 1 ? plotW / 2 : (index / (count - 1)) * plotW);
       const y = top + plotH - (Math.min(max, Math.max(0, value)) / max) * plotH;
-      points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      current.push(`${x.toFixed(1)},${y.toFixed(1)}`);
     });
-    if (points.length > 0) {
-      svg.append(
-        perfSvgElement("polyline", {
-          points: points.join(" "),
-          fill: "none",
-          stroke: item.color,
-          "stroke-width": 2,
-          "stroke-linejoin": "round",
-          "stroke-linecap": "round",
-          class: "perf-chart-line",
-        }),
-      );
-      const last = points[points.length - 1].split(",");
-      svg.append(
-        perfSvgElement("circle", {
-          cx: last[0],
-          cy: last[1],
-          r: 3,
-          fill: item.color,
-          class: "perf-chart-dot",
-        }),
-      );
+    if (current.length > 0) {
+      segments.push(current);
+    }
+    for (const points of segments) {
+      if (points.length >= 2) {
+        svg.append(
+          perfSvgElement("polyline", {
+            points: points.join(" "),
+            fill: "none",
+            stroke: item.color,
+            "stroke-width": 2,
+            "stroke-linejoin": "round",
+            "stroke-linecap": "round",
+            class: "perf-chart-line",
+          }),
+        );
+      }
+      if (points.length > 0) {
+        const last = points[points.length - 1].split(",");
+        svg.append(
+          perfSvgElement("circle", {
+            cx: last[0],
+            cy: last[1],
+            r: 3,
+            fill: item.color,
+            class: "perf-chart-dot",
+          }),
+        );
+      }
     }
   }
   card.append(svg);
+  if (note) {
+    card.append(el("p", { class: "perf-chart-note", text: note }));
+  }
   return card;
 }
 
@@ -6120,6 +6151,7 @@ function renderPerfCharts(): HTMLElement[] {
       null,
       tr("perf.chart.empty"),
       (value) => value.toFixed(0),
+      tr("perf.chart.gapNote"),
     ),
     perfLineChart(
       tr("perf.chart.jank"),
@@ -6192,9 +6224,9 @@ function perfCsv(): string {
     [
       sample.seq,
       sample.elapsedSec.toFixed(2),
-      sample.fps.toFixed(2),
+      sample.fps === null ? "" : sample.fps.toFixed(2),
       sample.displayFps === null ? "" : sample.displayFps.toFixed(2),
-      sample.jankWindowPercent.toFixed(2),
+      sample.jankWindowPercent === null ? "" : sample.jankWindowPercent.toFixed(2),
       sample.jankyDelta,
       sample.framesDelta,
       sample.cpuPercent.toFixed(2),
@@ -6253,11 +6285,17 @@ function renderPerfSamplesSection(): HTMLElement {
         el("td", { class: "mono", text: perfElapsed(sample.elapsedSec) }),
         el("td", {
           class: "mono",
-          text: `${sample.displayFps !== null ? sample.displayFps.toFixed(1) : "—"} / ${sample.fps.toFixed(1)}`,
+          text:
+            sample.displayFps === null && sample.fps === null
+              ? tr("perf.samples.idle")
+              : `${sample.displayFps !== null ? sample.displayFps.toFixed(1) : "—"} / ${sample.fps !== null ? sample.fps.toFixed(1) : "—"}`,
         }),
         el("td", {
           class: "mono",
-          text: `${sample.jankWindowPercent.toFixed(1)}% (${sample.jankyDelta}/${sample.framesDelta})`,
+          text:
+            sample.jankWindowPercent === null
+              ? "—"
+              : `${sample.jankWindowPercent.toFixed(1)}% (${sample.jankyDelta}/${sample.framesDelta})`,
         }),
         el("td", { class: "mono", text: sample.cpuPercent.toFixed(1) }),
         el("td", {

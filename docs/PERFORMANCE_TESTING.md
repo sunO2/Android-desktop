@@ -40,10 +40,17 @@ repeatable enough to trust.
 - **Display FPS** comes from the SurfaceFlinger latency ring buffer for the
   app's buffer layer. It is a presented-frame rate and includes the refresh
   rate reported by the compositor.
-- If the app is static, no new buffers are presented: display FPS drops to 0
-  and render FPS can also be 0. This is correct.
+- If the app is static, no new buffers are presented. The chart does **not**
+  plot a 0-FPS point for an empty window; it leaves a gap and marks the sample
+  as `idle`. Zero new frames mean "no new frame was produced", which is
+  different from "the app rendered at 0 FPS"; plotting zeros would create fake
+  performance cliffs on static screens. Metrics/tables show `—`/`idle` for that
+  window, while cumulative gfxinfo counters remain visible.
 - Games/`SurfaceView`/video may not be fully represented in `gfxinfo`; the
   SurfaceFlinger series is the better indicator when a layer is available.
+- This mirrors how FrameTiming/JankStats consumers report only real frames:
+  empty intervals are omitted (or marked inactive), not counted as 0 fps, and
+  frame-time percentiles are computed over frames that actually exist.
 - Layer names can change after an activity/window restart; the tool re-resolves
   a missing layer on the next sample.
 

@@ -376,7 +376,9 @@ from the app catalog), and click **Start monitoring**:
    frames vs `gfxinfo` app-rendered frames, with refresh rate), **jank rate**
    (janky frames in the same window), CPU (app and device total), memory PSS/RSS,
    **app power** (average mA/mW from `batterystats` deltas) and battery level /
-   temperature / voltage.
+   temperature / voltage. When a sampling window contains no new frames, the
+   chart leaves a **gap** and labels the sample **idle** instead of drawing a
+   misleading 0 FPS drop; cumulative gfxinfo counters remain available.
 3. Charts show render FPS + display FPS, jank % versus CPU %, and power mW; the
    **Samples** table keeps the recent history with P50/P90/P99. Use the interval
    selector for 0.5 s, 1 s or 2 s polling. **Clear** resets samples/launch
