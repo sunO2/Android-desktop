@@ -551,24 +551,67 @@ pub fn resolve_launcher_activity(adb: &Adb, serial: &str, package: &str) -> Resu
     Ok(component)
 }
 
-/// Resolve the app UID from `dumpsys package <package>`.
-fn resolve_uid(adb: &Adb, serial: &str, package: &str) -> Result<u32> {
-    let output = adb.shell(serial, &format!("dumpsys package {package}"))?;
-    let marker = "userId=";
-    let mut search_from = 0;
-    while let Some(relative) = output[search_from..].find(marker) {
-        let start = search_from + relative + marker.len();
-        let digits: String = output[start..]
+/// Parse an exact `package:<pkg> uid:<n>` line from
+/// `cmd package list packages -U`.
+fn parse_uid_from_package_list(output: &str, package: &str) -> Option<u32> {
+    let prefix = format!("package:{package} ");
+    output.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix(&prefix)?;
+        let digits: String = rest
+            .trim()
+            .strip_prefix("uid:")?
             .chars()
             .take_while(|ch| ch.is_ascii_digit())
             .collect();
-        if let Ok(uid) = digits.parse::<u32>() {
-            return Ok(uid);
+        digits.parse::<u32>().ok()
+    })
+}
+
+/// Parse a `userId=` or `appId=` field from `dumpsys package`.
+///
+/// Android 17 renamed the package dump field from `userId=` to `appId=` in
+/// some builds; both forms are accepted. For user 0 the app ID is the UID;
+/// when available, the package-list UID lookup is preferred because it already
+/// includes the current Android user.
+fn parse_uid_from_package_dump(output: &str) -> Option<u32> {
+    let field = |marker: &str| -> Option<u32> {
+        let mut search_from = 0;
+        while let Some(relative) = output[search_from..].find(marker) {
+            let start = search_from + relative + marker.len();
+            let digits: String = output[start..]
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect();
+            if let Ok(value) = digits.parse::<u32>() {
+                return Some(value);
+            }
+            search_from = start;
         }
-        search_from = start;
+        None
+    };
+    // Android 17 moves the app id to `appId=`; some builds still print a
+    // separate `userId=0`, so appId must win over the old full-UID field.
+    field("appId=").or_else(|| field("userId="))
+}
+
+/// Resolve the app UID using the package manager, with a dumpsys fallback for
+/// OEM/OS versions that do not expose `-U --user current` identically.
+fn resolve_uid(adb: &Adb, serial: &str, package: &str) -> Result<u32> {
+    let list = adb.shell(
+        serial,
+        &format!("cmd package list packages -U --user current {package} 2>/dev/null || true"),
+    )?;
+    if let Some(uid) = parse_uid_from_package_list(&list, package) {
+        return Ok(uid);
     }
+
+    let dump = adb.shell(serial, &format!("dumpsys package {package}"))?;
+    if let Some(uid) = parse_uid_from_package_dump(&dump) {
+        return Ok(uid);
+    }
+
     Err(Error::Adb(format!(
-        "could not resolve UID for {package} from dumpsys package"
+        "could not resolve UID for {package}; tried package-list uid and dumpsys userId/appId"
     )))
 }
 
@@ -887,6 +930,30 @@ Load: 2.31 / 2.23 / 2.23
         assert!((power.wake_lock_mah - 13.1).abs() < 0.001);
         assert!((power.sensors_mah - 14.4).abs() < 0.001);
         assert!(parse_batterystats_uid(text, "u0a999").is_none());
+    }
+
+    #[test]
+    fn parses_uid_from_exact_package_line() {
+        let text = "\
+package:com.example.app.overlay uid:10099
+package:com.example.app uid:10233
+package:com.example.app.other uid:10001
+";
+        assert_eq!(
+            parse_uid_from_package_list(text, "com.example.app"),
+            Some(10233)
+        );
+        assert_eq!(parse_uid_from_package_list(text, "com.missing"), None);
+    }
+
+    #[test]
+    fn parses_android_17_app_id_field() {
+        assert_eq!(
+            parse_uid_from_package_dump("  appId=10233\n  userId=0\n"),
+            Some(10233)
+        );
+        assert_eq!(parse_uid_from_package_dump("  userId=10123\n"), Some(10123));
+        assert_eq!(parse_uid_from_package_dump("no uid here\n"), None);
     }
 
     #[test]

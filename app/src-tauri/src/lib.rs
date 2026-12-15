@@ -477,8 +477,13 @@ fn perf_prepare(
     adb_path: Option<String>,
 ) -> Result<scrcpy_engine::perf::PerfSessionInfo, String> {
     let adb = resolve_adb(adb_path)?;
-    let session = scrcpy_engine::perf::prepare(&adb, &serial, &package, reset_gfx)
-        .map_err(|error| error.to_string())?;
+    let session = match scrcpy_engine::perf::prepare(&adb, &serial, &package, reset_gfx) {
+        Ok(session) => session,
+        Err(error) => {
+            eprintln!("perf_prepare {serial} {package} failed: {error}");
+            return Err(error.to_string());
+        }
+    };
     eprintln!(
         "perf_prepare {serial} {package}: uid {} ({}) activity {}",
         session.uid, session.uid_label, session.activity

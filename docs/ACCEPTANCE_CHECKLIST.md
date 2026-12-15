@@ -124,7 +124,7 @@ helper 不可用时会自动回退到 `pm list packages`（仅包名），不影
 ## 6. 自动化验证
 
 ```bash
-# 全部 Rust 测试（166 个，无设备即可运行）
+# 全部 Rust 测试（168 个，无设备即可运行）
 cargo test --workspace --locked
 (cd app/src-tauri && cargo test --lib)
 
@@ -142,7 +142,7 @@ ANDROID_DESKTOP_TEST_SERIAL=99161FFAZ00AMH \
 
 本轮已验证：
 
-- 166 个 Rust 测试通过（player 61、audio/clipboard 44、engine 44 + device smoke 2、Tauri 15）。
+- 168 个 Rust 测试通过（player 61、audio/clipboard 44、engine 46 + device smoke 2、Tauri 15）。
 - 前端构建与 headless 浏览器交互测试通过（开发工具页设备信息、无线连接、logcat 刷新、应用信息、截图调用）。
 - Pixel 4 与 redroid 均验证：画布缩放、单窗口缩放、无音频自动回退、应用图标/版本/包名。
 - 安装包内包含 `resources/android-desktop-helper.dex`（SHA-256 与源文件一致）与 `scrcpy-server-v4.1.jar`。

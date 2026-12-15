@@ -114,6 +114,11 @@ native player, driven from a Tauri control panel.
 - macOS/Windows builds no longer pull the Linux-only `audiopus` FFI dependency;
   those platforms use the pure-Rust Opus fallback, so a Mac build does not need
   autotools or a system libopus.
+- Performance UID resolution now accepts the Android 17 `appId=` package
+  dump field (preferring it over a separate `userId=`), and first uses the
+  current user's exact `cmd package list packages -U` entry. This fixes
+  "could not resolve UID" failures when starting performance monitoring on
+  Android 17.
 - macOS Finder launches now discover `adb` under `ANDROID_SDK_ROOT`,
   `ANDROID_HOME`, `~/Library/Android/sdk/platform-tools`, `/opt/homebrew/bin`
   and `/usr/local/bin` when the shell PATH is not inherited.

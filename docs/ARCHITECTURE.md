@@ -192,9 +192,11 @@ The **Performance** page is backed by `crates/scrcpy-engine/src/perf.rs` and
 three Tauri commands:
 
 - `perf_prepare` validates the package, resolves its launcher component with
-  `cmd package resolve-activity --brief`, resolves the app UID from
-  `dumpsys package <pkg>` and optionally resets `dumpsys gfxinfo <pkg>` so live
-  counters start at zero.
+  `cmd package resolve-activity --brief`, resolves the current user's exact
+  `package:<pkg> uid:<n>` entry with `cmd package list packages -U --user
+  current`, and falls back to `dumpsys package` (`userId=` on older releases,
+  `appId=` on Android 17+). It then optionally resets `dumpsys gfxinfo <pkg>`
+  so live counters start at zero.
 - `perf_sample` runs one combined ADB shell command that dumps gfxinfo, battery,
   cpuinfo and meminfo (plus `batterystats --charged` every fifth sample and
   `SurfaceFlinger --latency <layer>`) between unique markers. The frontend
