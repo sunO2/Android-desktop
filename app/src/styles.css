@@ -3355,6 +3355,29 @@ input:disabled {
   gap: 10px 18px;
 }
 
+.perf-field-runs {
+  flex: none;
+  width: 86px;
+}
+
+.perf-runs-select {
+  min-height: 32px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.perf-launch-total-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.perf-launch-range {
+  color: var(--faint);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
 .perf-launch-total {
   color: #f8fafc;
   font-family: var(--mono);

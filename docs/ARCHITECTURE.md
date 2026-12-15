@@ -196,12 +196,16 @@ three Tauri commands:
   `dumpsys package <pkg>` and optionally resets `dumpsys gfxinfo <pkg>` so live
   counters start at zero.
 - `perf_sample` runs one combined ADB shell command that dumps gfxinfo, battery,
-  cpuinfo and meminfo (plus `batterystats --charged` every fifth sample) between
-  unique markers. The frontend computes FPS and windowed jank from the delta of
-  `Total frames rendered` / `Janky frames`, while P50/P90/P95/P99 and miss
-  counters are cumulative since the reset. Power deltas use the finer-grained
-  foreground UID mAh when available, falling back to the integer UID total;
-  average mA/mW is `delta_mAh / elapsed_hours` multiplied by battery voltage.
+  cpuinfo and meminfo (plus `batterystats --charged` every fifth sample and
+  `SurfaceFlinger --latency <layer>`) between unique markers. The frontend
+  computes render FPS and windowed jank from the delta of `Total frames
+  rendered` / `Janky frames`, while P50/P90/P95/P99 and miss counters are
+  cumulative since the reset. The SurfaceFlinger latency ring buffer is reduced
+  to a presented-frame count/rate over the last second, with the compositor
+  refresh period; if the app layer was not present at prepare time, later
+  samples retry layer resolution. Power deltas use the finer-grained foreground
+  UID mAh when available, falling back to the integer UID total; average mA/mW
+  is `delta_mAh / elapsed_hours` multiplied by battery voltage.
 - `perf_launch` resolves and validates the launcher component, optionally runs
   `am force-stop <pkg>` (cold) or `input keyevent KEYCODE_HOME` (warm/hot),
   then executes `am start -W -n <component>` and parses Status, LaunchState,
@@ -209,8 +213,9 @@ three Tauri commands:
 
 All shell commands are fixed and parameterized only with package names / UIDs
 that are validated first; the performance page never exposes arbitrary shell.
-Charts are rendered as local SVG in the WebView and no performance data leaves
-the host.
+Charts are rendered as local SVG in the WebView, samples and launch history can
+be copied as CSV, and no performance data leaves the host. The methodology and
+accuracy limits are documented in `docs/PERFORMANCE_TESTING.md`.
 
 ## Dynamic display resizing
 

@@ -84,12 +84,14 @@ export const api = {
     packageName: string,
     uid: number,
     includePower: boolean,
+    surfaceLayer: string | null,
   ): Promise<PerfRawSample> {
     return invoke<PerfRawSample>("perf_sample", {
       serial,
       package: packageName,
       uid,
       includePower,
+      surfaceLayer,
       adbPath: null,
     });
   },

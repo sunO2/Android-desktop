@@ -16,6 +16,7 @@ const MARK_BATTERY: &str = "__AD_PERF_BATTERY__";
 const MARK_CPU: &str = "__AD_PERF_CPU__";
 const MARK_MEM: &str = "__AD_PERF_MEM__";
 const MARK_POWER: &str = "__AD_PERF_POWER__";
+const MARK_SURFACE: &str = "__AD_PERF_SURFACE__";
 
 /// Resolved monitoring session: launcher component and app UID.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub struct PerfSessionInfo {
     pub uid: u32,
     pub uid_label: String,
     pub gfx_reset: bool,
+    /// SurfaceFlinger layer used for real presented-frame FPS, when available.
+    pub surface_layer: Option<String>,
 }
 
 /// Result of one timed `am start -W` launch.
@@ -58,6 +61,17 @@ pub struct GfxInfo {
     pub slow_bitmap_uploads: u64,
     pub slow_draw_commands: u64,
     pub frame_deadline_missed: u64,
+}
+
+/// Real presented-frame statistics from `dumpsys SurfaceFlinger --latency`.
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentStats {
+    pub layer: String,
+    pub refresh_hz: f64,
+    pub frames: u32,
+    pub fps: f64,
+    pub latest_present_ns: u64,
 }
 
 /// Battery state from `dumpsys battery`.
@@ -121,6 +135,7 @@ pub struct PerfSample {
     pub memory_rss_kb: u64,
     pub battery: BatteryInfo,
     pub power: Option<PowerInfo>,
+    pub present: Option<PresentStats>,
 }
 
 fn leading_number(text: &str) -> Option<f64> {
@@ -207,6 +222,103 @@ pub fn parse_gfxinfo(text: &str) -> GfxInfo {
         gfx.p99_ms = 0;
     }
     gfx
+}
+
+/// Pick an app's real SurfaceFlinger buffer layer from `--list` output.
+pub fn find_surface_layer(text: &str, package: &str) -> Option<String> {
+    let mut candidates: Vec<String> = text
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            if !trimmed.starts_with(package)
+                || !trimmed.contains('/')
+                || !trimmed.contains('#')
+                || trimmed.contains("ActivityRecord")
+                || trimmed.split_whitespace().count() != 1
+            {
+                return None;
+            }
+            if validate_surface_layer(trimmed).is_ok() {
+                Some(trimmed.to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+    candidates.pop()
+}
+
+/// Parse the 127-frame SurfaceFlinger latency ring buffer and compute the
+/// presented-frame rate in the last `window_ms`.
+pub fn parse_surface_latency(text: &str, layer: &str, window_ms: u64) -> Option<PresentStats> {
+    let mut lines = text.lines();
+    let refresh_ns = lines.next()?.trim().parse::<u64>().ok()?;
+    let refresh_hz = if refresh_ns > 0 {
+        1_000_000_000.0 / refresh_ns as f64
+    } else {
+        0.0
+    };
+    let mut present_times = Vec::new();
+    for line in lines {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 3 {
+            continue;
+        }
+        let Ok(actual_present) = fields[1].parse::<u64>() else {
+            continue;
+        };
+        if actual_present > 0 && actual_present < u64::MAX / 2 {
+            present_times.push(actual_present);
+        }
+    }
+    if present_times.is_empty() {
+        return None;
+    }
+    let latest = *present_times.iter().max()?;
+    let window_start = latest.saturating_sub(window_ms.saturating_mul(1_000_000));
+    let mut window_frames: Vec<u64> = present_times
+        .into_iter()
+        .filter(|time| *time >= window_start)
+        .collect();
+    window_frames.sort_unstable();
+    let frames = window_frames.len() as u32;
+    if frames < 2 || (*window_frames.last()? <= window_frames[0]) {
+        return Some(PresentStats {
+            layer: layer.to_string(),
+            refresh_hz,
+            frames,
+            fps: 0.0,
+            latest_present_ns: latest,
+        });
+    }
+    let span_ns = window_frames[window_frames.len() - 1] - window_frames[0];
+    let fps = (frames - 1) as f64 * 1_000_000_000.0 / span_ns as f64;
+    Some(PresentStats {
+        layer: layer.to_string(),
+        refresh_hz,
+        frames,
+        fps,
+        latest_present_ns: latest,
+    })
+}
+
+fn validate_surface_layer(layer: &str) -> Result<()> {
+    let valid = !layer.is_empty()
+        && layer.len() <= 256
+        && layer.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '#' | '_' | '-' | ':' | '$')
+        });
+    if !valid {
+        return Err(Error::InvalidArgument(format!(
+            "invalid SurfaceFlinger layer: {layer}"
+        )));
+    }
+    Ok(())
+}
+
+fn resolve_surface_layer(adb: &Adb, serial: &str, package: &str) -> Option<String> {
+    let output = adb.shell(serial, "dumpsys SurfaceFlinger --list").ok()?;
+    find_surface_layer(&output, package)
 }
 
 /// Parse `dumpsys battery`.
@@ -471,12 +583,14 @@ pub fn prepare(adb: &Adb, serial: &str, package: &str, reset_gfx: bool) -> Resul
     if reset_gfx {
         adb.shell(serial, &format!("dumpsys gfxinfo {package} reset"))?;
     }
+    let surface_layer = resolve_surface_layer(adb, serial, package);
     Ok(PerfSessionInfo {
         package: package.to_string(),
         activity,
         uid,
         uid_label,
         gfx_reset: reset_gfx,
+        surface_layer,
     })
 }
 
@@ -487,9 +601,16 @@ pub fn sample(
     package: &str,
     uid: u32,
     include_power: bool,
+    surface_layer: Option<&str>,
 ) -> Result<PerfSample> {
     validate_package(package)?;
     validate_uid(uid)?;
+    // If the layer was not present when monitoring started, retry resolution
+    // on this sample; the app may have been launched in the meantime.
+    let surface_layer = match surface_layer {
+        Some(layer) => Some(layer.to_string()),
+        None => resolve_surface_layer(adb, serial, package),
+    };
     let mut command = format!(
         "echo {MARK_GFX}; dumpsys gfxinfo {package}; \
          echo {MARK_BATTERY}; dumpsys battery; \
@@ -501,18 +622,45 @@ pub fn sample(
             "; echo {MARK_POWER}; dumpsys batterystats --charged"
         ));
     }
+    if let Some(layer) = surface_layer.as_deref() {
+        validate_surface_layer(layer)?;
+        command.push_str(&format!(
+            "; echo {MARK_SURFACE}; dumpsys SurfaceFlinger --latency '{layer}'"
+        ));
+    }
     let output = adb.shell(serial, &command)?;
 
     let gfx_text = extract_section(&output, MARK_GFX, Some(MARK_BATTERY));
     let battery_text = extract_section(&output, MARK_BATTERY, Some(MARK_CPU));
     let cpu_text = extract_section(&output, MARK_CPU, Some(MARK_MEM));
-    let (mem_text, power_text) = if include_power {
+    let (mem_text, power_text, surface_text) = if include_power {
+        let power_end = if surface_layer.is_some() {
+            Some(MARK_SURFACE)
+        } else {
+            None
+        };
         (
             extract_section(&output, MARK_MEM, Some(MARK_POWER)),
-            extract_section(&output, MARK_POWER, None),
+            extract_section(&output, MARK_POWER, power_end),
+            surface_layer
+                .as_deref()
+                .map(|_| extract_section(&output, MARK_SURFACE, None))
+                .unwrap_or(""),
         )
     } else {
-        (extract_section(&output, MARK_MEM, None), "")
+        let mem_end = if surface_layer.is_some() {
+            Some(MARK_SURFACE)
+        } else {
+            None
+        };
+        (
+            extract_section(&output, MARK_MEM, mem_end),
+            "",
+            surface_layer
+                .as_deref()
+                .map(|_| extract_section(&output, MARK_SURFACE, None))
+                .unwrap_or(""),
+        )
     };
 
     let gfx = parse_gfxinfo(gfx_text);
@@ -524,6 +672,9 @@ pub fn sample(
     } else {
         None
     };
+    let present = surface_layer
+        .as_deref()
+        .and_then(|layer| parse_surface_latency(surface_text, layer, 1000));
 
     Ok(PerfSample {
         gfx,
@@ -533,6 +684,7 @@ pub fn sample(
         memory_rss_kb,
         battery,
         power,
+        present,
     })
 }
 
@@ -766,6 +918,37 @@ Complete
         assert_eq!(metrics.wait_ms, 443);
         assert!(metrics.cold);
         assert!(parse_launch_output("Error: Activity not found", "x", true).is_err());
+    }
+
+    #[test]
+    fn parses_surface_latency_window() {
+        let text = "\
+11111111
+1000000000 1000000000 1000000000
+1100000000 1100000000 1100000000
+1200000000 1200000000 1200000000
+1300000000 1300000000 1300000000
+";
+        let present = parse_surface_latency(text, "app/layer#1", 1000).unwrap();
+        assert!((present.refresh_hz - 90.0).abs() < 0.1);
+        assert_eq!(present.frames, 4);
+        assert_eq!(present.latest_present_ns, 1_300_000_000);
+        assert!((present.fps - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn finds_app_surface_layer() {
+        let text = "\
+Task=1#1
+3e52253 com.example.app/com.example.app.MainActivity#42
+com.example.app/com.example.app.MainActivity#43
+com.example.other/com.example.other.MainActivity#44
+";
+        assert_eq!(
+            find_surface_layer(text, "com.example.app").as_deref(),
+            Some("com.example.app/com.example.app.MainActivity#43")
+        );
+        assert_eq!(find_surface_layer(text, "com.missing"), None);
     }
 
     #[test]

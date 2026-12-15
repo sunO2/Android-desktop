@@ -77,10 +77,11 @@ helper 不可用时会自动回退到 `pm list packages`（仅包名），不影
 ## 4.2 性能测试
 
 1. 点击侧边栏 **性能测试**：包名输入框应自动带出应用（可从应用目录下拉补全）；点击 **开始监控** 后应显示启动 Activity、UID、`gfxinfo` 已重置和采样计数。
-2. 等待 3–5 秒：FPS、卡顿率、应用/整机 CPU、PSS/RSS 内存、电池电量/温度/电压卡片应有数值；帧率、卡顿/CPU、功耗三条曲线应开始绘制；采样明细表应有记录。FPS/卡顿率按采样窗口增量变化，P50/P90/P99 为重置以来累计值。
-3. 停止监控后分别点击 **冷启动测试** 与 **温启动测试**：冷启动应先 `force-stop` 再 `am start -W`，温启动先按 Home 再启动；结果应显示 TotalTime、WaitTime、LaunchState（COLD/WARM/HOT）和 Activity，并写入最近启动列表。
-4. 功耗每 5 个采样读取一次 `batterystats`；短时间测试的 mAh 分辨率较粗，建议至少运行 1 分钟后比较；若设备不支持 `batterystats` 或无 UID 数据，功耗卡片显示占位符，其他指标仍应正常。
-5. 采样间隔切换为 0.5/1/2 秒应生效；**清空** 应删除采样与启动结果（监控中则重置基线继续采样）。
+2. 等待 3–5 秒：上屏 FPS/渲染 FPS、卡顿率、应用/整机 CPU、PSS/RSS 内存、电池电量/温度/电压卡片应有数值；帧率（渲染/上屏双曲线）、卡顿/CPU、功耗三条曲线应开始绘制；采样明细表应有记录。SurfaceFlinger 图层可用时摘要区应显示图层名，FPS 卡片副标题应显示上屏/渲染/刷新率；FPS/卡顿率按采样窗口增量变化，P50/P90/P99 为重置以来累计值。
+3. 点击 **Copy CSV** 应把全部采样和启动历史复制到剪贴板（CSV 表头以 `seq,elapsed_s,render_fps,display_fps` 开头）。
+4. 停止监控后分别点击 **冷启动测试** 与 **温启动测试**：冷启动应先 `force-stop` 再 `am start -W`，温启动先按 Home 再启动；把 Runs 设为 3 或 5 后按钮应连续执行并显示进度，结果卡片应显示中位数和 min/max；每次结果应显示 TotalTime、WaitTime、LaunchState（COLD/WARM/HOT）和 Activity，并写入最近启动列表。
+5. 功耗每 5 个采样读取一次 `batterystats`；短时间测试的 mAh 分辨率较粗，建议至少运行 1 分钟后比较；若设备不支持 `batterystats` 或无 UID 数据，功耗卡片显示占位符，其他指标仍应正常。
+6. 采样间隔切换为 0.5/1/2 秒应生效；**清空** 应删除采样与启动结果（监控中则重置基线继续采样）。
 
 ## 5. 开发工具页
 
@@ -122,7 +123,7 @@ helper 不可用时会自动回退到 `pm list packages`（仅包名），不影
 ## 6. 自动化验证
 
 ```bash
-# 全部 Rust 测试（164 个，无设备即可运行）
+# 全部 Rust 测试（166 个，无设备即可运行）
 cargo test --workspace --locked
 (cd app/src-tauri && cargo test --lib)
 
@@ -140,7 +141,7 @@ ANDROID_DESKTOP_TEST_SERIAL=99161FFAZ00AMH \
 
 本轮已验证：
 
-- 164 个 Rust 测试通过（player 61、audio/clipboard 44、engine 42 + device smoke 2、Tauri 15）。
+- 166 个 Rust 测试通过（player 61、audio/clipboard 44、engine 44 + device smoke 2、Tauri 15）。
 - 前端构建与 headless 浏览器交互测试通过（开发工具页设备信息、无线连接、logcat 刷新、应用信息、截图调用）。
 - Pixel 4 与 redroid 均验证：画布缩放、单窗口缩放、无音频自动回退、应用图标/版本/包名。
 - 安装包内包含 `resources/android-desktop-helper.dex`（SHA-256 与源文件一致）与 `scrcpy-server-v4.1.jar`。

@@ -61,8 +61,15 @@ fn device_tools_smoke() {
         perf_session.uid_label,
         scrcpy_engine::perf::uid_label(perf_session.uid)
     );
-    let perf_sample = scrcpy_engine::perf::sample(&adb, &serial, &package, perf_session.uid, true)
-        .expect("take performance sample");
+    let perf_sample = scrcpy_engine::perf::sample(
+        &adb,
+        &serial,
+        &package,
+        perf_session.uid,
+        true,
+        perf_session.surface_layer.as_deref(),
+    )
+    .expect("take performance sample");
     assert!(perf_sample.battery.scale > 0);
     assert!(perf_sample.battery.level <= perf_sample.battery.scale);
     let launch = scrcpy_engine::perf::measure_launch(&adb, &serial, &package, false)

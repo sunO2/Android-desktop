@@ -429,10 +429,18 @@ fn perf_sample(
     package: String,
     uid: u32,
     include_power: bool,
+    surface_layer: Option<String>,
     adb_path: Option<String>,
 ) -> Result<scrcpy_engine::perf::PerfSample, String> {
     let adb = resolve_adb(adb_path)?;
-    match scrcpy_engine::perf::sample(&adb, &serial, &package, uid, include_power) {
+    match scrcpy_engine::perf::sample(
+        &adb,
+        &serial,
+        &package,
+        uid,
+        include_power,
+        surface_layer.as_deref(),
+    ) {
         Ok(sample) => {
             if include_power {
                 eprintln!(

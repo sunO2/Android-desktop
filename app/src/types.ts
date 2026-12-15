@@ -112,6 +112,7 @@ export type PerfSessionInfo = {
   uid: number;
   uidLabel: string;
   gfxReset: boolean;
+  surfaceLayer: string | null;
 };
 
 export type PerfLaunchMetrics = {
@@ -165,6 +166,14 @@ export type PerfPowerInfo = {
   sensorsMah: number;
 };
 
+export type PerfPresentStats = {
+  layer: string;
+  refreshHz: number;
+  frames: number;
+  fps: number;
+  latestPresentNs: number;
+};
+
 export type PerfRawSample = {
   gfx: PerfGfxInfo;
   cpuPercent: number;
@@ -173,6 +182,7 @@ export type PerfRawSample = {
   memoryRssKb: number;
   battery: PerfBatteryInfo;
   power: PerfPowerInfo | null;
+  present: PerfPresentStats | null;
 };
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
