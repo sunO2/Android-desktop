@@ -97,9 +97,14 @@ native player, driven from a Tauri control panel.
   topology edges, a floor grid and soft glow, a D0…Dn depth ruler, a
   highlighted root-to-selection path line, `OrbitControls` rotate/right-drag
   pan/zoom, smooth layer-spacing transitions, depth-aware smallest-layer
-  picking, white selection outline with depth/size label, parent+descendant
-  branch highlighting with unrelated layers faded, a clickable root-to-View
-  path breadcrumb in the details card, physical-screenshot aspect cropping
+  picking, white selection outline with depth/size label, a left-click focus
+  mode that ghosts every non-selected layer, a right-click subtree isolation
+  mode that shows only the selected layer and its descendants, a bottom-right
+  layer-count/depth badge and a **Show all layers** / **Exit isolate** toolbar
+  action. Clicking the selected layer again also restores all layers. Adds a
+  clickable root-to-View path breadcrumb in the details card, a much larger
+  10–150-unit layer-spacing range, thicker 5–7.4-unit slabs, and
+  physical-screenshot aspect cropping
   (navigation-bar area removed instead of stretching View textures), and a
   native-content toggle. WebGL failure automatically falls back to the CSS-3D
   renderer (badge **CSS 3D fallback**; WebGL shows **WebGL 3D**).

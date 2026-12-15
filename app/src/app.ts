@@ -119,6 +119,7 @@ type InspectorState = {
   contentUrl: string | null;
   showContent: boolean;
   source: UiSource | null;
+  focusMode: "all" | "focus" | "subtree";
 };
 
 type PerfSampleRow = {
@@ -273,6 +274,7 @@ const state: State = {
     contentUrl: null,
     showContent: true,
     source: null,
+    focusMode: "all",
   },
   perf: {
     status: "idle",
@@ -4322,35 +4324,11 @@ function toggleInspectorContent(): void {
   }
   insp.showContent = !insp.showContent;
   inspector3d?.setShowContent(insp.showContent);
-  const scene = document.querySelector<HTMLElement>(".ui3d-scene");
-  scene?.classList.toggle("has-snapshot", insp.showContent);
-  const snapshot = document.querySelector<HTMLElement>(".ui3d-snapshot");
-  if (snapshot) {
-    snapshot.style.display = insp.showContent ? "" : "none";
-  }
+  updateInspectorPlaneFocus();
   syncInspectorContentButton();
 }
 
-function selectInspectorNode(nodeId: number): void {
-  const insp = state.inspector;
-  if (insp.selectedId === nodeId) {
-    return;
-  }
-  if (!insp.nodes.some((node) => node.id === nodeId)) {
-    return;
-  }
-  insp.selectedId = nodeId;
-  if (inspector3d) {
-    inspector3d.setSelected(nodeId);
-  } else {
-    const branch = inspectorBranchIds(insp.nodes, nodeId);
-    for (const plane of document.querySelectorAll<HTMLElement>(".ui3d-plane")) {
-      const id = Number(plane.dataset.nodeId);
-      plane.classList.toggle("is-selected", id === nodeId);
-      plane.classList.toggle("is-branch", branch.has(id));
-      plane.classList.toggle("is-dimmed", !branch.has(id));
-    }
-  }
+function refreshInspectorSidebarFromState(): void {
   const side = document.querySelector<HTMLElement>(".ui3d-side");
   if (!side) {
     return;
@@ -4360,7 +4338,7 @@ function selectInspectorNode(nodeId: number): void {
   const filterFocused =
     document.activeElement?.getAttribute("data-focus") ===
     "inspector-tree-filter";
-  const next = renderInspectorSidebar(insp);
+  const next = renderInspectorSidebar(state.inspector);
   side.replaceWith(next);
   const nextTree = next.querySelector<HTMLElement>(".ui3d-tree");
   if (nextTree) {
@@ -4373,6 +4351,63 @@ function selectInspectorNode(nodeId: number): void {
   }
 }
 
+function updateInspectorPlaneFocus(): void {
+  const insp = state.inspector;
+  const isolated = insp.focusMode === "subtree" && insp.selectedId !== null;
+  const subtree = isolated
+    ? inspectorSubtreeIds(insp.nodes, insp.selectedId)
+    : null;
+  for (const plane of document.querySelectorAll<HTMLElement>(".ui3d-plane")) {
+    const id = Number(plane.dataset.nodeId);
+    const hidden = subtree !== null && !subtree.has(id);
+    plane.classList.toggle("is-hidden", hidden);
+    plane.classList.toggle("is-selected", id === insp.selectedId);
+    plane.classList.toggle(
+      "is-dimmed",
+      !isolated && insp.selectedId !== null && id !== insp.selectedId,
+    );
+    plane.classList.remove("is-branch");
+  }
+  const snapshot = document.querySelector<HTMLElement>(".ui3d-snapshot");
+  if (snapshot) {
+    snapshot.style.display = insp.showContent && !isolated ? "" : "none";
+  }
+  const scene = document.querySelector<HTMLElement>(".ui3d-scene");
+  scene?.classList.toggle("has-snapshot", insp.showContent && !isolated);
+  syncInspectorLayerCount();
+  syncInspectorFocusControls();
+}
+
+function clearInspectorFocus(): void {
+  const insp = state.inspector;
+  insp.selectedId = null;
+  insp.focusMode = "all";
+  inspector3d?.setSelected(null);
+  inspector3d?.setIsolate(false);
+  updateInspectorPlaneFocus();
+  refreshInspectorSidebarFromState();
+}
+
+function selectInspectorNode(
+  nodeId: number,
+  mode: "focus" | "subtree" = "focus",
+): void {
+  const insp = state.inspector;
+  if (!insp.nodes.some((node) => node.id === nodeId)) {
+    return;
+  }
+  // Clicking the same layer again clears the focus; right-click uses subtree
+  // isolation, left-click uses the softer focus/dim mode.
+  const same = insp.selectedId === nodeId && insp.focusMode === mode;
+  const nextId = same ? null : nodeId;
+  insp.selectedId = nextId;
+  insp.focusMode = nextId === null ? "all" : mode;
+  inspector3d?.setSelected(nextId);
+  inspector3d?.setIsolate(insp.focusMode === "subtree");
+  updateInspectorPlaneFocus();
+  refreshInspectorSidebarFromState();
+}
+
 function inspectorNodeLabel(node: UiNode): string {
   const resource = node.resourceId.includes("/")
     ? node.resourceId.split("/").pop() ?? ""
@@ -4381,36 +4416,13 @@ function inspectorNodeLabel(node: UiNode): string {
   return label.length > 26 ? `${label.slice(0, 25)}…` : label;
 }
 
-function defaultInspectorSelection(nodes: UiNode[], root: UiNode): number {
-  const textNode = nodes.find(
-    (node) =>
-      node.text.length > 0 &&
-      node.bounds.width >= 20 &&
-      node.bounds.height >= 12,
-  );
-  if (textNode) {
-    return textNode.id;
-  }
-  const leaf = nodes.find(
-    (node) =>
-      node.children.length === 0 &&
-      node.bounds.width >= 16 &&
-      node.bounds.height >= 12,
-  );
-  return leaf?.id ?? root.id;
-}
-
-function inspectorGapPx(explode: number): number {
-  return 6 + (Math.min(100, Math.max(0, explode)) / 100) * 60;
-}
-
-function inspectorBranchIds(
+function inspectorSubtreeIds(
   nodes: UiNode[],
   selectedId: number | null,
 ): Set<number> {
-  const branch = new Set<number>();
+  const ids = new Set<number>();
   if (selectedId === null) {
-    return branch;
+    return ids;
   }
   const byId = new Map<number, UiNode>();
   for (const node of nodes) {
@@ -4418,24 +4430,72 @@ function inspectorBranchIds(
   }
   const selected = byId.get(selectedId);
   if (!selected) {
-    return branch;
+    return ids;
   }
-  branch.add(selectedId);
-  let parentId = selected.parentId;
-  while (parentId !== null && !branch.has(parentId)) {
-    branch.add(parentId);
-    parentId = byId.get(parentId)?.parentId ?? null;
-  }
+  ids.add(selectedId);
   const stack = [...selected.children];
   while (stack.length > 0) {
     const node = stack.pop();
-    if (!node || branch.has(node.id)) {
+    if (!node || ids.has(node.id)) {
       continue;
     }
-    branch.add(node.id);
+    ids.add(node.id);
     stack.push(...node.children);
   }
-  return branch;
+  return ids;
+}
+
+function syncInspectorLayerCount(): void {
+  const badge = document.querySelector<HTMLElement>(
+    '[data-focus="inspector-layer-count"]',
+  );
+  if (!badge) {
+    return;
+  }
+  const insp = state.inspector;
+  const maxDepth = insp.nodes.reduce(
+    (maximum, node) => Math.max(maximum, node.depth),
+    0,
+  );
+  const isolated = insp.focusMode === "subtree" && insp.selectedId !== null;
+  const visible = isolated
+    ? inspectorSubtreeIds(insp.nodes, insp.selectedId).size
+    : insp.nodes.length;
+  badge.textContent = isolated
+    ? tr("inspector.layerCountIsolated", {
+        visible,
+        total: insp.nodes.length,
+        depth: maxDepth,
+      })
+    : tr("inspector.layerCount", {
+        count: insp.nodes.length,
+        depth: maxDepth,
+      });
+}
+
+function syncInspectorFocusControls(): void {
+  const button = document.querySelector<HTMLButtonElement>(
+    '[data-focus="inspector-focus-clear"]',
+  );
+  if (!button) {
+    return;
+  }
+  const active = state.inspector.selectedId !== null;
+  button.disabled = !active;
+  const label = button.querySelector("span:last-child");
+  if (label) {
+    label.textContent = tr(
+      state.inspector.focusMode === "subtree"
+        ? "inspector.exitIsolate"
+        : "inspector.showAll",
+    );
+  }
+}
+
+function inspectorGapPx(explode: number): number {
+  // Generous Z spacing: the slider is a real modelling control, and the
+  // top end should remain readable even for deeply nested real View trees.
+  return 10 + (Math.min(100, Math.max(0, explode)) / 100) * 140;
 }
 
 function applyInspectorTransform(): void {
@@ -4554,7 +4614,10 @@ async function loadUiHierarchy(notify: boolean): Promise<void> {
     state.inspector.nodes = nodes;
     state.inspector.status = "ready";
     state.inspector.error = null;
-    state.inspector.selectedId = defaultInspectorSelection(nodes, root);
+    // Keep the default exploded view unfocused; clicking a layer dims the
+    // other layers and makes the selected layer stand out.
+    state.inspector.selectedId = null;
+    state.inspector.focusMode = "all";
     state.inspector.source = source;
     state.inspector.updatedAt = new Date();
     render();
@@ -4571,6 +4634,7 @@ async function loadUiHierarchy(notify: boolean): Promise<void> {
     state.inspector.root = null;
     state.inspector.nodes = [];
     state.inspector.selectedId = null;
+    state.inspector.focusMode = "all";
     state.inspector.contentUrl = null;
     state.inspector.source = null;
     render();
@@ -4776,7 +4840,11 @@ function renderInspectorView(): HTMLElement {
   });
   const scene = el("div", { class: "ui3d-scene" });
   const hasContent = Boolean(insp.contentUrl);
-  const showSnapshot = insp.showContent && hasContent;
+  const isolated = insp.focusMode === "subtree" && insp.selectedId !== null;
+  const subtree = isolated
+    ? inspectorSubtreeIds(insp.nodes, insp.selectedId)
+    : null;
+  const showSnapshot = insp.showContent && hasContent && !isolated;
   if (hasContent && insp.contentUrl) {
     if (showSnapshot) {
       scene.classList.add("has-snapshot");
@@ -4797,8 +4865,9 @@ function renderInspectorView(): HTMLElement {
     }
     scene.append(snapshot);
   }
-  const branch = inspectorBranchIds(insp.nodes, insp.selectedId);
   const hasCrop = Boolean(insp.contentUrl);
+  const focusActive =
+    insp.selectedId !== null && insp.focusMode === "focus";
   for (const node of insp.nodes) {
     if (node.bounds.width <= 0 || node.bounds.height <= 0) {
       continue;
@@ -4806,15 +4875,17 @@ function renderInspectorView(): HTMLElement {
     const left = node.bounds.left - root.bounds.left;
     const top = node.bounds.top - root.bounds.top;
     const selected = insp.selectedId === node.id;
-    const inBranch = branch.has(node.id);
+    const inSubtree = subtree === null || subtree.has(node.id);
     const container = node.children.length > 0;
     const kind = inspectorNodeKind(node);
     const plane = el("div", {
       class: `ui3d-plane kind-${kind}${selected ? " is-selected" : ""}${
-        insp.selectedId !== null ? (inBranch ? " is-branch" : " is-dimmed") : ""
-      }${container ? " is-container" : ""}${hasCrop ? " has-crop" : ""}${
-        node.clickable ? " is-clickable" : ""
-      }${node.enabled ? "" : " is-disabled"}`,
+        focusActive && !selected ? " is-dimmed" : ""
+      }${!inSubtree ? " is-hidden" : ""}${container ? " is-container" : ""}${
+        hasCrop ? " has-crop" : ""
+      }${node.clickable ? " is-clickable" : ""}${
+        node.enabled ? "" : " is-disabled"
+      }`,
       dataset: {
         nodeId: String(node.id),
         depthOffset: String((node.depth - depthOffset).toFixed(2)),
@@ -4850,6 +4921,12 @@ function renderInspectorView(): HTMLElement {
     el("div", {
       class: "ui3d-mode",
       attrs: { "data-focus": "inspector-renderer" },
+    }),
+  );
+  viewport.append(
+    el("div", {
+      class: "ui3d-layer-count",
+      attrs: { "data-focus": "inspector-layer-count" },
     }),
   );
   viewport.append(
@@ -4936,6 +5013,18 @@ function renderInspectorView(): HTMLElement {
       resetInspectorView();
     }
   });
+  viewport.addEventListener("contextmenu", (event) => {
+    if (inspector3d) {
+      return;
+    }
+    event.preventDefault();
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const plane = hit?.closest(".ui3d-plane") as HTMLElement | null;
+    const id = Number(plane?.dataset.nodeId);
+    if (!Number.isNaN(id) && id > 0) {
+      selectInspectorNode(id, "subtree");
+    }
+  });
 
   view.append(
     el("div", { class: "ui3d-layout" }, viewport, renderInspectorSidebar(insp)),
@@ -4957,9 +5046,11 @@ function renderInspectorView(): HTMLElement {
           showContent: insp.showContent,
           gap,
           selectedId: state.inspector.selectedId,
+          isolate: state.inspector.focusMode === "subtree",
           initialView:
             savedView && savedView.key === sceneKey ? savedView.view : null,
-          onSelect: selectInspectorNode,
+          onSelect: (nodeId) => selectInspectorNode(nodeId, "focus"),
+          onContextSelect: (nodeId) => selectInspectorNode(nodeId, "subtree"),
           onResetView: resetInspectorView,
         });
       } catch (error) {
@@ -4977,10 +5068,14 @@ function renderInspectorView(): HTMLElement {
       viewport.classList.add("is-webgl");
       scene.style.display = "none";
       inspectorModeBadge("webgl");
+      syncInspectorLayerCount();
+      syncInspectorFocusControls();
       return;
     }
     fitInspectorScene();
     inspectorModeBadge("css");
+    syncInspectorLayerCount();
+    syncInspectorFocusControls();
   });
   return view;
 }
@@ -5062,6 +5157,26 @@ function renderInspectorToolbar(): HTMLElement {
       el(
         "button",
         {
+          class: "btn ghost sm",
+          attrs: {
+            type: "button",
+            disabled: insp.selectedId === null,
+            "data-focus": "inspector-focus-clear",
+          },
+          on: { click: clearInspectorFocus },
+        },
+        icon("layers", "icon sm"),
+        el("span", {
+          text: tr(
+            insp.focusMode === "subtree"
+              ? "inspector.exitIsolate"
+              : "inspector.showAll",
+          ),
+        }),
+      ),
+      el(
+        "button",
+        {
           class:
             insp.showContent && insp.contentUrl
               ? "btn primary sm"
@@ -5137,6 +5252,10 @@ function inspectorTreeRows(insp: InspectorState): HTMLElement[] {
         },
         on: {
           click: () => selectInspectorNode(node.id),
+          contextmenu: (event) => {
+            event.preventDefault();
+            selectInspectorNode(node.id, "subtree");
+          },
         },
       },
       el("span", {

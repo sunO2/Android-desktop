@@ -345,11 +345,17 @@ automatically switches to the CSS-3D fallback (badge **CSS 3D fallback**).
    shows class, text, content description, resource id, bounds, depth, child
    count and flags, plus a **crop preview of that layer from the native
    snapshot**. Layers are colour-coded (layout, text/button, image, WebView,
-   other). The first text View is selected automatically after capture.
+   other). Capture starts with **no layer selected** and the full 3D stack
+   visible; **left-click** a layer or tree row to focus it and fade all other
+   layers. **Right-click** instead isolates the selected layer plus its
+   descendants; use **Exit isolate** or click the same layer again to restore
+   the full stack. The bottom-right counter shows the visible/total layer count
+   and depth. The **Layer spacing** slider spans a wide 10–150-unit range and
+   the slabs use thicker 5–7.4-unit geometry for easier reading.
 6. The layer tree has a quick filter by class, text or resource id.
 7. The **View path** breadcrumb above the node details shows the root-to-View
-   chain; click any ancestor chip to jump to that layer and highlight its branch
-   in 3D.
+   chain; click any ancestor chip to jump to that layer. Selecting a layer
+   ghosts all non-selected layers so the focused slab stands out in 3D.
 8. On the physical phone screen `adb screencap` includes the navigation bar
    while the hierarchy stops above it; the snapshot is cropped to the hierarchy
    aspect (not stretched) so per-View textures stay pixel-aligned.

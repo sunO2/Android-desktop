@@ -63,11 +63,11 @@ const BASE_OPACITY: Record<UiKind, number> = {
 };
 
 const THICKNESS: Record<UiKind, number> = {
-  layout: 2.2,
-  text: 3.2,
-  media: 3,
-  web: 3.2,
-  other: 2.8,
+  layout: 5.2,
+  text: 7.4,
+  media: 7.0,
+  web: 7.4,
+  other: 6.2,
 };
 
 /** Whether the current WebView can create a WebGL context for the 3D view. */
@@ -100,13 +100,16 @@ export type Inspector3DOptions = {
   gap: number;
   selectedId: number | null;
   initialView?: Inspector3DView | null;
+  isolate?: boolean;
   onSelect: (nodeId: number) => void;
+  onContextSelect?: (nodeId: number) => void;
   onResetView?: () => void;
 };
 
 export type Inspector3DController = {
   setGap: (gap: number) => void;
   setSelected: (nodeId: number | null) => void;
+  setIsolate: (isolate: boolean) => void;
   setShowContent: (show: boolean) => void;
   resetView: () => void;
   getView: () => Inspector3DView;
@@ -255,6 +258,7 @@ export function createInspector3D(
   let currentGap = options.gap;
   let targetGap = options.gap;
   let selectedId: number | null = options.selectedId;
+  let isolate = options.isolate === true && selectedId !== null;
   let showContent = options.showContent && Boolean(contentUrl);
   let needsRender = true;
   let resetTween: ResetTween | null = null;
@@ -376,7 +380,7 @@ export function createInspector3D(
     const height = Math.max(2, node.bounds.height);
     const kind = uiNodeKind(node);
     const isContainer = node.children.length > 0;
-    const thickness = isContainer ? 2.0 : THICKNESS[kind];
+    const thickness = isContainer ? 5.0 : THICKNESS[kind];
     const baseOpacity = isContainer ? 0.1 : BASE_OPACITY[kind];
     const color = KIND_COLORS[kind];
 
@@ -649,32 +653,40 @@ export function createInspector3D(
   const updateSelection = (id: number | null) => {
     selectedId = id;
     const active = id !== null;
-    const ancestors = new Set<number>();
-    const descendants = new Set<number>();
-    if (active && id !== null) {
-      let current = nodesById.get(id)?.parentId ?? null;
-      while (current !== null && !ancestors.has(current)) {
-        ancestors.add(current);
-        current = nodesById.get(current)?.parentId ?? null;
-      }
-      const selectedNode = nodesById.get(id);
-      if (selectedNode) {
-        const stack = [...selectedNode.children];
-        while (stack.length > 0) {
-          const node = stack.pop();
-          if (!node || descendants.has(node.id)) {
-            continue;
+    const effectiveIsolate = isolate && active;
+    const subtree = effectiveIsolate
+      ? (() => {
+          const ids = new Set<number>();
+          if (id === null) {
+            return ids;
           }
-          descendants.add(node.id);
-          stack.push(...node.children);
-        }
-      }
-    }
+          ids.add(id);
+          const rootNode = nodesById.get(id);
+          if (rootNode) {
+            const stack = [...rootNode.children];
+            while (stack.length > 0) {
+              const node = stack.pop();
+              if (!node || ids.has(node.id)) {
+                continue;
+              }
+              ids.add(node.id);
+              stack.push(...node.children);
+            }
+          }
+          return ids;
+        })()
+      : null;
     const defaultFactor = showContent ? 1 : 1.5;
     for (const entry of entries) {
       const selected = entry.node.id === id;
-      const ancestor = active && ancestors.has(entry.node.id);
-      const descendant = active && descendants.has(entry.node.id);
+      const inSubtree = subtree === null || subtree.has(entry.node.id);
+      entry.mesh.visible = inSubtree;
+      if (entry.textureMesh) {
+        entry.textureMesh.visible = showContent && inSubtree;
+      }
+      if (!inSubtree) {
+        continue;
+      }
       const material = entry.mesh.material;
       let slabOpacity: number;
       let edgeOpacity: number;
@@ -687,21 +699,16 @@ export function createInspector3D(
         edgeOpacity = 1;
         emissive = 0.7;
         textureOpacity = entry.isContainer ? 0.95 : 1;
-      } else if (ancestor) {
-        slabOpacity = Math.min(0.36, entry.baseOpacity * 1.7 * defaultFactor);
-        edgeOpacity = 0.9;
-        emissive = 0.28;
-        textureOpacity = entry.isContainer ? 0.55 : 0.9;
-      } else if (descendant) {
-        slabOpacity = Math.min(0.3, entry.baseOpacity * 1.3 * defaultFactor);
-        edgeOpacity = 0.68;
-        emissive = 0.16;
-        textureOpacity = entry.isContainer ? 0.4 : 0.92;
+      } else if (effectiveIsolate) {
+        slabOpacity = Math.min(0.32, entry.baseOpacity * 1.2 * defaultFactor);
+        edgeOpacity = 0.55;
+        emissive = 0.12;
+        textureOpacity = entry.isContainer ? 0.5 : 0.9;
       } else if (active) {
-        slabOpacity = entry.baseOpacity * 0.24 * defaultFactor;
-        edgeOpacity = 0.08;
+        slabOpacity = entry.baseOpacity * 0.16 * defaultFactor;
+        edgeOpacity = 0.1;
         emissive = 0.02;
-        textureOpacity = entry.isContainer ? 0.03 : 0.05;
+        textureOpacity = entry.isContainer ? 0.02 : 0.055;
       } else {
         slabOpacity = Math.min(0.45, entry.baseOpacity * defaultFactor);
         edgeOpacity = 0.82;
@@ -717,6 +724,9 @@ export function createInspector3D(
       if (entry.textureMat) {
         entry.textureMat.opacity = showContent ? textureOpacity : 0;
       }
+    }
+    if (snapshotMesh) {
+      snapshotMesh.visible = showContent && !effectiveIsolate;
     }
 
     labelObject?.removeFromParent();
@@ -773,7 +783,7 @@ export function createInspector3D(
         cursor =
           cursor.parentId !== null ? nodesById.get(cursor.parentId) : undefined;
       }
-      if (chain.length >= 2) {
+      if (chain.length >= 2 && !effectiveIsolate) {
         chain.reverse();
         pathDepths = chain.map((node) => node.depth - centerDepth);
         const positions = new Float32Array(chain.length * 3);
@@ -914,8 +924,19 @@ export function createInspector3D(
   };
 
   let pointerDown: { x: number; y: number; id: number } | null = null;
+  let rightDown: { x: number; y: number; id: number; moved: boolean } | null = null;
   let dragMoved = false;
   const onPointerDown = (event: PointerEvent) => {
+    if (event.button === 2) {
+      rightDown = {
+        x: event.clientX,
+        y: event.clientY,
+        id: event.pointerId,
+        moved: false,
+      };
+      hoverTip.style.display = "none";
+      return;
+    }
     if (event.button !== 0) {
       return;
     }
@@ -925,6 +946,16 @@ export function createInspector3D(
     hoverTip.style.display = "none";
   };
   const onPointerMove = (event: PointerEvent) => {
+    if (rightDown && rightDown.id === event.pointerId) {
+      if (
+        Math.abs(event.clientX - rightDown.x) +
+          Math.abs(event.clientY - rightDown.y) >
+        4
+      ) {
+        rightDown.moved = true;
+      }
+      return;
+    }
     if (pointerDown && pointerDown.id === event.pointerId) {
       const dx = event.clientX - pointerDown.x;
       const dy = event.clientY - pointerDown.y;
@@ -938,6 +969,17 @@ export function createInspector3D(
     }
   };
   const onPointerUp = (event: PointerEvent) => {
+    if (rightDown && rightDown.id === event.pointerId) {
+      const moved = rightDown.moved;
+      rightDown = null;
+      if (!moved) {
+        const nodeId = pickAt(event.clientX, event.clientY);
+        if (nodeId !== null) {
+          options.onContextSelect?.(nodeId);
+        }
+      }
+      return;
+    }
     if (!pointerDown || pointerDown.id !== event.pointerId) {
       return;
     }
@@ -953,6 +995,11 @@ export function createInspector3D(
   const onPointerLeave = () => {
     hoverTip.style.display = "none";
     renderer.domElement.style.cursor = "grab";
+  };
+  const onPointerCancel = () => {
+    pointerDown = null;
+    rightDown = null;
+    hoverTip.style.display = "none";
   };
   const onDoubleClick = () => {
     if (options.onResetView) {
@@ -981,7 +1028,7 @@ export function createInspector3D(
   renderer.domElement.addEventListener("pointerdown", onPointerDown);
   renderer.domElement.addEventListener("pointermove", onPointerMove);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
-  renderer.domElement.addEventListener("pointercancel", onPointerUp);
+  renderer.domElement.addEventListener("pointercancel", onPointerCancel);
   renderer.domElement.addEventListener("pointerleave", onPointerLeave);
   renderer.domElement.addEventListener("dblclick", onDoubleClick);
   renderer.domElement.addEventListener("contextmenu", onContextMenu);
@@ -1055,16 +1102,12 @@ export function createInspector3D(
       }
       updateSelection(nodeId);
     },
+    setIsolate(value: boolean) {
+      isolate = value && selectedId !== null;
+      updateSelection(selectedId);
+    },
     setShowContent(show: boolean) {
       showContent = show && Boolean(contentUrl);
-      if (snapshotMesh) {
-        snapshotMesh.visible = showContent;
-      }
-      for (const entry of entries) {
-        if (entry.textureMesh) {
-          entry.textureMesh.visible = showContent;
-        }
-      }
       updateSelection(selectedId);
       needsRender = true;
     },
@@ -1086,7 +1129,7 @@ export function createInspector3D(
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
-      renderer.domElement.removeEventListener("pointercancel", onPointerUp);
+      renderer.domElement.removeEventListener("pointercancel", onPointerCancel);
       renderer.domElement.removeEventListener("pointerleave", onPointerLeave);
       renderer.domElement.removeEventListener("dblclick", onDoubleClick);
       renderer.domElement.removeEventListener("contextmenu", onContextMenu);

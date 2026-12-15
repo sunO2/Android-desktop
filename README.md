@@ -333,10 +333,14 @@ Why no Shizuku:
     bounds) and merges text/flags from `uiautomator`, falling back to the
     accessibility tree when needed. **Every View layer is textured with its
     actual rendered pixels cropped from the native player snapshot**, leaf
-    views are opaque, containers are ghosted, and the selected branch stays
-    bright while unrelated layers fade. Adds a floor grid and glow, a D0…Dn
-    depth ruler, a highlighted root-to-selection path line, orbit/pan/zoom,
-    depth-aware picking and CSS-3D automatic fallback.
+    views are opaque and containers are ghosted. The default view keeps every
+    layer visible; left-clicking a layer ghosts **all** non-selected layers,
+    while right-clicking isolates just that layer's subtree. A bottom-right
+    layer counter shows total/visible layers and depth, and a toolbar button
+    restores the full stack. Adds a floor grid and glow, a D0…Dn depth ruler, a
+    highlighted root-to-selection path line, orbit/pan/zoom, depth-aware picking
+    and CSS-3D automatic fallback. Layer Z spacing ranges from 10 to 150 units
+    with thicker 5–7.4-unit slabs.
 12. ✅ **Performance lab**: cold/warm launch timing from `am start -W` (selectable
     1/3/5 runs with median/min/max), render FPS and jank from `dumpsys gfxinfo`
     counter deltas plus **real presented Display FPS from SurfaceFlinger**, app
